@@ -1050,7 +1050,7 @@
     </div>
     <div class="g2">
       <div class="field"><label>Serial Number</label><input id="ltSerial" placeholder="e.g. 56096"></div>
-      <div class="field"><label>Condition</label><select id="ltCondition" style="width:100%;padding:8px 11px;border-radius:8px;border:1px solid #2a4060;background:#0f1923;color:#e2e8f0;font-size:13px;outline:none"><option value="">-- Select --</option><option value="As New">As New</option><option value="Excellent">Excellent</option><option value="Good">Good</option><option value="Minor Wear">Minor Wear</option><option value="Fair">Fair</option><option value="Poor">Poor</option><option value="Damaged">Damaged</option></select></div>
+      <div class="field"><label>Condition</label><select id="ltCondition" style="width:100%;padding:8px 11px;border-radius:8px;border:1px solid #2a4060;background:#0f1923;color:#e2e8f0;font-size:13px;outline:none"><option value="">-- Select --</option><option value="As New">As New</option><option value="Excellent">Excellent</option><option value="Good">Good</option><option value="Minor Wear">Minor Wear</option><option value="Fair">Fair</option><option value="Poor">Poor</option><option value="Damaged">Damaged</option><option value="Needs repair">Needs repair</option></select></div>
     </div>
     <div class="field"><label>Current Cycle Count (Odometer)</label><input id="ltCycleCount" type="number" min="0" placeholder="e.g. 45230"></div>
     <div class="field"><label>Shelf Location <span style="font-size:10px;color:#3a5070;font-weight:400">(where it sits when it's back - not needed while it's out on loan, that's tracked automatically)</span></label>
@@ -2472,11 +2472,29 @@ function printToolIdLabel() {
   w.document.write('</body></html>');
   w.document.close();
 }
+// A loan tool saved as "Needs repair" gets its own internal repair job, so it shows on the board
+// and parts can be ordered against it. Skips if an open repair job already exists for this serial.
+async function createRepairJobForLoanTool(name, serial) {
+  if (!serial) return null;
+  var open = (jobs || []).find(function(j) { return isInternalJob(j) && j.serial_number === serial && j.status !== 'COMPLETED'; });
+  if (open) return open.job_number;
+  var mach = (machines || []).find(function(m) { return m.name === name; });
+  var jn = await nextJobNumber();
+  var today = new Date().toISOString().slice(0, 10);
+  var issue = 'Loan tool marked Needs repair in the loan tool register.';
+  await db('POST', 'jobs', { job_number: jn, status: 'NEW JOB', customer: INTERNAL_ACCOUNT, machine_id: mach ? mach.id : null, serial_number: serial, customer_issue: issue, no_loan_needed: true, received_at: today, labour_rate: 120, followup_required: false });
+  var rows = await db('GET', 'jobs?job_number=eq.' + jn + '&select=id');
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error('repair job ' + jn + ' not found after save');
+  await db('POST', 'job_tools', { job_id: rows[0].id, tool_number: 1, machine_id: mach ? mach.id : null, serial_number: serial, customer_issue: issue });
+  return jn;
+}
+
 async function saveLoanTool(){
   var name=document.getElementById('ltName').value.trim(); if(!name){showToast('Tool name required','error');return;}
   var btn=document.getElementById('btnSaveLoanTool'); btn.disabled=true; btn.textContent='Saving...';
-  var cycleVal=document.getElementById('ltCycleCount').value; var payload={name:name,serial_number:normSerial(document.getElementById('ltSerial').value)||null,condition:document.getElementById('ltCondition').value||null,current_cycle_count:cycleVal!==''?parseInt(cycleVal):null,location:document.getElementById('ltLocation').value||null,xpak_name:document.getElementById('ltXpakName').value||null,xpak_code:document.getElementById('ltXpakCode').value||null,notes:document.getElementById('ltNotes').value||null,date_of_manufacture:document.getElementById('ltManufDate').value||null,warranty_period:document.getElementById('ltWarranty').value||null,is_available:true,updated_at:new Date().toISOString()};
-  try{if(editingLoanTool){await db('PATCH','loan_tools?id=eq.'+editingLoanTool.id,payload);showToast('Tool updated');await loadLoans();var r2=loanTools.find(function(x){return x.id===editingLoanTool.id;});if(r2)editingLoanTool=r2;}else{await db('POST','loan_tools',payload);showToast('Tool added');closeLoanToolModal();await loadLoans();}}
+  var cycleVal=document.getElementById('ltCycleCount').value; var payload={name:name,serial_number:normSerial(document.getElementById('ltSerial').value)||null,condition:document.getElementById('ltCondition').value||null,current_cycle_count:cycleVal!==''?parseInt(cycleVal):null,location:document.getElementById('ltLocation').value||null,xpak_name:document.getElementById('ltXpakName').value||null,xpak_code:document.getElementById('ltXpakCode').value||null,notes:document.getElementById('ltNotes').value||null,date_of_manufacture:document.getElementById('ltManufDate').value||null,warranty_period:document.getElementById('ltWarranty').value||null,is_available:document.getElementById('ltCondition').value!=='Needs repair',updated_at:new Date().toISOString()};
+  var wasRepair=!!(editingLoanTool&&editingLoanTool.condition==='Needs repair'); var nowRepair=payload.condition==='Needs repair';
+  try{if(editingLoanTool){await db('PATCH','loan_tools?id=eq.'+editingLoanTool.id,payload);showToast('Tool updated');await loadLoans();var r2=loanTools.find(function(x){return x.id===editingLoanTool.id;});if(r2)editingLoanTool=r2;}else{await db('POST','loan_tools',payload);showToast('Tool added');closeLoanToolModal();await loadLoans();}if(nowRepair&&!wasRepair){var rjn=await createRepairJobForLoanTool(name,payload.serial_number);if(rjn)showToast('Repair job '+xpsNum(rjn)+' created');}}
   catch(e){showToast('Save failed: '+e.message,'error');}finally{btn.disabled=false;btn.textContent='Save Tool';}
 }
 async function deleteLoanTool(){
