@@ -7855,7 +7855,8 @@ async function renderHome() {
 
   // Stats
   var openJobs   = jobs.filter(function(j){ return !isInternalJob(j) && OPEN_ST.concat(ACT_ST).includes(j.status); }).length;
-  var onLoan     = (loanTools||[]).filter(function(t){ return !t.is_available; }).length;
+  // On loan = a tool with an active loan record (not every unavailable tool, which includes workshop tools)
+  var onLoan     = (loanTools||[]).filter(function(t){ return (loans||[]).some(function(l){ return l.loan_tool_id===t.id && l.status!=='RETURNED'; }); }).length;
   var draftSv    = (siteVisits||[]).filter(function(v){ return v.status==='Draft'; }).length;
 
   // Pending parts - fetch fresh
