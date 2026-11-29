@@ -5408,7 +5408,7 @@ function printCaseLabel(jobId) {
     if (!w) { showToast('Allow pop-ups to print labels', 'error'); return; }
     w.document.write('<html><head><title>Labels ' + xpsNum(j.job_number) + '</title>');
     w.document.write('<style>');
-    w.document.write('@page { size: 89mm 36mm; margin: 2.5mm 5mm 2.5mm 3.5mm; }');
+    w.document.write(isInternalJob(j) ? '@page { size: 89mm 28mm; margin: 1.5mm 4mm; }' : '@page { size: 89mm 36mm; margin: 2.5mm 5mm 2.5mm 3.5mm; }');
     w.document.write('* { box-sizing: border-box; margin: 0; padding: 0; }');
     w.document.write('body { font-family: Arial, sans-serif; }');
     w.document.write('.label { display: flex; width: 82mm; height: 31mm; align-items: stretch; border: 0.4mm solid #000; border-radius: 1mm; overflow: hidden; page-break-after: always; }');
@@ -5422,15 +5422,15 @@ function printCaseLabel(jobId) {
     w.document.write('.xpak.na { color: #777; font-weight: 700; }');
     w.document.write('.xpak .lsn { font-size: 6.5pt; letter-spacing: 0; text-transform: none; }');
     w.document.write('.tool-num { font-size: 6pt; color: #888; margin-top: 1mm; }');
-    w.document.write('.rlabel { width: 82mm; height: 31mm; border: 0.6mm solid #000; border-radius: 1mm; overflow: hidden; display: flex; flex-direction: column; page-break-after: always; }');
-    w.document.write('.rband { background: #000; color: #fff; font-weight: 900; font-size: 8pt; letter-spacing: 0.5px; padding: 1.2mm 2.5mm; display: flex; justify-content: space-between; }');
+    w.document.write('.rlabel { width: 81mm; height: 25mm; border: 0.5mm solid #000; border-radius: 1mm; overflow: hidden; display: flex; flex-direction: column; page-break-after: always; }');
+    w.document.write('.rband { background: #000; color: #fff; font-weight: 900; font-size: 7pt; letter-spacing: 0.5px; padding: 0.8mm 2mm; display: flex; justify-content: space-between; }');
     w.document.write('.rbody { flex: 1; display: flex; }');
-    w.document.write('.rleft { flex: 1; padding: 1.5mm 2.5mm; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }');
-    w.document.write('.rmodel { font-size: 11pt; font-weight: 900; color: #000; line-height: 1.1; }');
-    w.document.write('.rsn { font-size: 8pt; font-family: "Courier New", monospace; font-weight: 700; margin-top: 0.6mm; }');
-    w.document.write('.rline { font-size: 6.5pt; color: #222; margin-top: 0.5mm; }');
-    w.document.write('.rright { width: 20mm; border-left: 0.6mm solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-weight: 900; font-size: 7pt; }');
-    w.document.write('.rloan { font-size: 7pt; margin-top: 1mm; font-family: "Courier New", monospace; }');
+    w.document.write('.rleft { flex: 1; padding: 1mm 2mm; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }');
+    w.document.write('.rmodel { font-size: 9.5pt; font-weight: 900; color: #000; line-height: 1.1; }');
+    w.document.write('.rsn { font-size: 7pt; font-family: "Courier New", monospace; font-weight: 700; margin-top: 0.4mm; }');
+    w.document.write('.rline { font-size: 5.8pt; color: #222; margin-top: 0.3mm; }');
+    w.document.write('.rright { width: 17mm; border-left: 0.5mm solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-weight: 900; font-size: 6pt; }');
+    w.document.write('.rloan { font-size: 6pt; margin-top: 0.8mm; font-family: "Courier New", monospace; }');
     w.document.write('</style></head><body>');
     tools.forEach(function(t, idx) {
       if (isInternalJob(j)) { w.document.write(repairLabelHtml(j, t)); return; }
