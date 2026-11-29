@@ -1883,7 +1883,10 @@ function renderToolRegister(){
   if(!reg.length){document.getElementById('loanList').innerHTML='<div class="center"><div class="icon">🔍</div><div style="color:#8aa8c0">No tools match "'+document.getElementById('loanSearchBox').value+'"</div></div>';return;}
   document.getElementById('loanList').innerHTML=reg.map(function(t){
     var al=loans.find(function(l){return l.loan_tool_id===t.id&&l.status!=='RETURNED';});
-    var col=!al?'#10b981':'#ef4444'; var sl=!al?'Available':'On Loan — '+(al.customer||'');
+    // Unavailable with no active loan = in the workshop (repair/service), not available.
+    var inShop=!al&&t.is_available===false;
+    var col=al?'#ef4444':(inShop?'#f59e0b':'#10b981');
+    var sl=al?'On Loan — '+(al.customer||''):(inShop?'In Workshop'+(t.condition?' — '+t.condition:''):'Available');
     // Where the tool actually is: while it's on loan, that's the real customer from the
     // active loan record - never the tool's own manually-typed shelf location, which only
     // means anything once the tool is back.
