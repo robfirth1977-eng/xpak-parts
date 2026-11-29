@@ -902,7 +902,7 @@
 
     <div class="section-label">Notes</div>
     <div class="g2">
-      <div class="field full"><label>Internal Notes <span style="font-weight:400;color:#8aa8c0">(never printed - warranty flags, thread details, anything just for us)</span></label><textarea id="jInternalNotes" placeholder="Notes for X-Pak only..."></textarea></div>
+      <div class="field full"><label>Internal Notes <span style="font-weight:400;color:#8aa8c0">(never printed - warranty flags, thread details, anything just for us)</span></label><textarea id="jInternalNotes" placeholder="Notes for X-Pak only..."></textarea></div>
       <div class="field full"><label>Customer Notes <span style="font-weight:400;color:#f97316">(printed on the assessment report, parts quote, invoice and agreement report)</span></label><textarea id="jCustomerNotes" placeholder="Anything the customer should see, e.g. Parts supply only..."></textarea></div>
     </div>
 
@@ -2748,6 +2748,10 @@ function switchToWeekly() {
   renderWeeklyReport();
 }
 
+var INTERNAL_ACCOUNT = 'X-Pak Global (Internal)';
+// Internal repair jobs stay on the board but are kept out of reports, turnaround and Salesforce.
+function isInternalJob(j) { return !!j && j.customer === INTERNAL_ACCOUNT; }
+
 async function getWeeklyReportData() {
   // ── Date windows ─────────────────────────────────────────────────
   var now = new Date();
@@ -2766,9 +2770,9 @@ async function getWeeklyReportData() {
 
   // ── Fetch data ───────────────────────────────────────────────────
   var wJobs;
-  if (jobs && jobs.length) { wJobs = jobs; }
+  if (jobs && jobs.length) { wJobs = jobs.filter(function(j) { return !isInternalJob(j); }); }
   else {
-    wJobs = await db('GET','jobs?select=*,job_tools(*)&order=updated_at.desc');
+    wJobs = (await db('GET','jobs?select=*,job_tools(*)&order=updated_at.desc')).filter(function(j) { return !isInternalJob(j); });
     var wPartRows = await db('GET','job_parts?select=*');
     var wPartsByJob = {};
     wPartRows.forEach(function(p) { (wPartsByJob[p.job_id] = wPartsByJob[p.job_id] || []).push(p); });
@@ -3554,8 +3558,8 @@ function filterJobs() {
 }
 
 function renderJobs() {
-  var open = jobs.filter(function(j) { return OPEN_ST.includes(j.status) || ACT_ST.includes(j.status) || FOL_ST.includes(j.status); }).length;
-  document.getElementById('hSub').textContent = 'Service Cases - ' + jobs.length + ' total';
+  var open = jobs.filter(function(j) { return !isInternalJob(j) && (OPEN_ST.includes(j.status) || ACT_ST.includes(j.status) || FOL_ST.includes(j.status)); }).length;
+  document.getElementById('hSub').textContent = 'Service Cases - ' + jobs.filter(function(j) { return !isInternalJob(j); }).length + ' total';
   document.getElementById('lowBadge').innerHTML = open > 0 ? '<div class="badge-low">' + open + ' OPEN</div>' : '';
   if (jobViewMode === 'board') renderBoard(); else renderList();
 }
@@ -6265,17 +6269,18 @@ function _drLine(j) {
   return '- ' + xpsNum(j.job_number) + ' ' + (j.customer || '') + (m ? ' - ' + m.name + more : '') + ' - ' + _drVal(jobValueTba(j));
 }
 function buildDailyReport(day) {
+  var rJobs = jobs.filter(function(j) { return !isInternalJob(j); });
   var d = new Date(day + 'T12:00:00');
   var section = function(title, list) {
     return title + ' (' + list.length + ')\n' + (list.length ? list.map(_drLine).join('\n') : '- none') + '\n\n';
   };
-  var received = jobs.filter(function(j) { return _drSameDay(j.received_at || j.created_at, day); });
-  var quoted = jobs.filter(function(j) { return _drSameDay(j.quoted_at, day); });
-  var approved = jobs.filter(function(j) { return _drSameDay(j.quote_accepted_at, day); });
-  var completed = jobs.filter(function(j) { return _drSameDay(j.completed_at, day); });
+  var received = rJobs.filter(function(j) { return _drSameDay(j.received_at || j.created_at, day); });
+  var quoted = rJobs.filter(function(j) { return _drSameDay(j.quoted_at, day); });
+  var approved = rJobs.filter(function(j) { return _drSameDay(j.quote_accepted_at, day); });
+  var completed = rJobs.filter(function(j) { return _drSameDay(j.completed_at, day); });
   var t = 'Service Daily Report - ' + d.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '\n\n';
   t += section('RECEIVED TODAY', received) + section('QUOTED TODAY', quoted) + section('APPROVED TODAY', approved) + section('COMPLETED TODAY', completed);
-  var open = jobs.filter(function(j) { return j.status !== 'COMPLETED'; });
+  var open = rJobs.filter(function(j) { return j.status !== 'COMPLETED'; });
   t += 'OPEN JOBS (' + open.length + ') - values ex GST\n';
   var grand = 0, grandTba = false;
   ALL_ST.filter(function(s) { return s !== 'COMPLETED'; }).forEach(function(s) {
@@ -6362,6 +6367,7 @@ function sfJobBlock(j) {
 function sfAccountSummary(names, day) {
   var multi = names.length > 1, text = '';
   names.forEach(function(name) {
+    if (name === INTERNAL_ACCOUNT) return;
     var mine = jobs.filter(function(j) { return j.customer === name; });
     var open = mine.filter(function(j) { return j.status !== 'COMPLETED'; }).sort(function(a, b) { return a.job_number - b.job_number; });
     var done = mine.filter(function(j) { return j.status === 'COMPLETED'; }).sort(function(a, b) { return String(b.completed_at || '').localeCompare(String(a.completed_at || '')); })[0];
@@ -7799,7 +7805,7 @@ async function renderHome() {
   var el = document.getElementById('homeSection');
 
   // Stats
-  var openJobs   = jobs.filter(function(j){ return OPEN_ST.concat(ACT_ST).includes(j.status); }).length;
+  var openJobs   = jobs.filter(function(j){ return !isInternalJob(j) && OPEN_ST.concat(ACT_ST).includes(j.status); }).length;
   var onLoan     = (loanTools||[]).filter(function(t){ return !t.is_available; }).length;
   var draftSv    = (siteVisits||[]).filter(function(v){ return v.status==='Draft'; }).length;
 
