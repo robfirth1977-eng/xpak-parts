@@ -491,7 +491,7 @@
 
 <!-- Customers toolbar -->
 <div class="toolbar cust-toolbar" id="custToolbar">
-  <input class="cust-search" id="custSearch" placeholder="Search customers..." oninput="filterCustomers()">
+  <input class="cust-search" id="custSearch" placeholder="Search name, contact, mobile, phone, email, account no., machine serial..." oninput="filterCustomers()">
   <button class="cust-filter-btn active" id="cfAll" onclick="setCustFilter('all')">All</button>
   <button class="cust-filter-btn" id="cfExisting" onclick="setCustFilter('existing')">Existing</button>
   <button class="cust-filter-btn" id="cfProspect" onclick="setCustFilter('prospect')">Prospects</button>
@@ -9957,13 +9957,35 @@ function renderAccountView(c, cJobs, cLoans, cActs, cPurchases) {
     '<div>' + jobsHtml + loansHtml + machinesHtml + purchasedHtml + actHtml + '</div>';
 }
 
+// Everything a customer can be found by. Built once per render from the account, its contacts and its machines.
+function custSearchBlob(c) {
+  var parts = [c.company_name, c.contact_name, c.phone, c.email, c.address, c.industry, c.website, c.notes, c.follow_up_notes, c.type];
+  if (c.account_number) parts.push(xsaNum(c.account_number));
+  (c._contacts || []).forEach(function(ct) { parts.push(ct.name, ct.role, ct.phone, ct.email, ct.notes); });
+  var mo = c.machines_owned;
+  if (typeof mo === 'string') { try { mo = JSON.parse(mo); } catch (e) { mo = []; } }
+  (Array.isArray(mo) ? mo : []).forEach(function(m) { parts.push(m && m.name, m && m.serial); });
+  return parts.filter(Boolean).join(' ').toLowerCase();
+}
+// Matches the text as typed, and also with spaces, dashes and brackets removed,
+// so "0439409" finds "0439 409 561" and "xsa006" finds "XSA-006".
+function custMatches(c, q) {
+  q = (q || '').trim().toLowerCase();
+  if (!q) return true;
+  var blob = c._searchBlob || (c._searchBlob = custSearchBlob(c));
+  if (blob.indexOf(q) !== -1) return true;
+  var strip = /[\s\-\(\)\+\.\/]/g;
+  var qc = q.replace(strip, '');
+  return qc.length >= 3 && blob.replace(strip, '').indexOf(qc) !== -1;
+}
+
 function renderCustomers(list) {
   customers = list || [];
   var q = (document.getElementById('custSearch').value || '').toLowerCase();
   var filtered = customers.filter(function(c) {
     if (custFilter === 'existing' && c.type !== 'Existing') return false;
     if (custFilter === 'prospect' && c.type !== 'Prospect') return false;
-    if (q) return (c.company_name + ' ' + (c.contact_name||'') + ' ' + (c.industry||'') + ' ' + (c.notes||'')).toLowerCase().includes(q);
+    if (q) return custMatches(c, q);
     return true;
   });
   if (!filtered.length) {
