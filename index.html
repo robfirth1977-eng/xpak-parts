@@ -72,6 +72,7 @@
   <input class="search-input" id="loanSearchBox" placeholder="Search tool, serial, X-Pak code, customer..." oninput="renderLoanView()">
   <div class="loan-view-toggle">
     <button class="loan-view-btn active" id="btnLoanActive" onclick="setLoanView('active')">Active / Overdue</button>
+    <button class="loan-view-btn" id="btnLoanAvailable" onclick="setLoanView('available')">Available</button>
     <button class="loan-view-btn" id="btnLoanTrials" onclick="setLoanView('trials')">🏷️ Trials</button>
     <button class="loan-view-btn" id="btnLoanRegister" onclick="setLoanView('register')">Tool Register</button>
   </div>
@@ -1815,6 +1816,7 @@ function setLoanView(v){
   loanView=v;
   document.getElementById('btnLoanActive').classList.toggle('active',v==='active');
   document.getElementById('btnLoanTrials').classList.toggle('active',v==='trials');
+  document.getElementById('btnLoanAvailable').classList.toggle('active',v==='available');
   document.getElementById('btnLoanRegister').classList.toggle('active',v==='register');
   renderLoanView();
 }
@@ -1831,7 +1833,7 @@ async function loadLoans(){
   try{loanTools=await db('GET','loan_tools?select=*&order=name.asc'); loans=await db('GET','loans?select=*&order=loan_number.desc'); renderLoanView();}
   catch(e){document.getElementById('loanList').innerHTML='<div class="center"><div style="color:#ef4444">Could not load loans.</div></div>';}
 }
-function renderLoanView(){if(loanView==='register')renderToolRegister();else renderActiveLoans();}
+function renderLoanView(){if(loanView==='register'||loanView==='available')renderToolRegister();else renderActiveLoans();}
 function renderActiveLoans(){
   var today=new Date(); today.setHours(0,0,0,0);
   var allActive=loans.filter(function(l){return l.status!=='RETURNED';});
@@ -1891,6 +1893,7 @@ function renderToolRegister(){
       return hay.indexOf(q)!==-1;
     });
   }
+  if(loanView==='available') reg=reg.filter(function(t){ return t.is_available && !loans.some(function(l){ return l.loan_tool_id===t.id && l.status!=='RETURNED'; }); });
   if(!reg.length){document.getElementById('loanList').innerHTML='<div class="center"><div class="icon">🔍</div><div style="color:#8aa8c0">No tools match "'+document.getElementById('loanSearchBox').value+'"</div></div>';return;}
   lastShownLoanToolIds=reg.map(function(t){ return t.id; });
   var selN=selectedLoanToolIds().length;
