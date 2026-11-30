@@ -2219,11 +2219,13 @@ function toolStatusFor(toolId){
 // Status tag for the bin: black text only (DYMO is monochrome). Shows the model, serial and where the tool is.
 function statusLabelHtml(t){
   var s=toolStatusFor(t.id);
-  var statusTxt=s.onLoan?'ON LOAN TO '+s.customer:'IN WORKSHOP';
+  var statusHtml=s.onLoan
+    ? '<div class="sl-status"><div class="sl-lbl">ON LOAN TO:</div><div class="sl-cust'+(s.customer.length>26?' sl-long':'')+'">'+s.customer+' <span class="sl-xpl">&middot; '+s.xpl+'</span></div></div>'
+    : '<div class="sl-status"><div class="sl-cust">IN WORKSHOP</div></div>';
   return '<div class="sl">'+
     '<div class="sl-model">'+(t.name||'')+'</div>'+
     '<div class="sl-sn">S/N '+(t.serial_number||'-')+'</div>'+
-    '<div class="sl-status">'+statusTxt+(s.onLoan?'<span class="sl-xpl"> &middot; '+s.xpl+'</span>':'')+'</div>'+
+    statusHtml+
   '</div>';
 }
 function printToolStatusLabel(toolId){
@@ -2233,10 +2235,10 @@ function printToolStatusLabel(toolId){
   w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Status - '+(t.serial_number||t.name)+'</title><style>');
   w.document.write('@page{size:89mm 28mm;margin:0}*{box-sizing:border-box;margin:0;padding:0}html,body{width:89mm;height:28mm}body{font-family:Arial,sans-serif;color:#000}');
   w.document.write('.sl{width:89mm;height:28mm;padding:1.5mm 2mm;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}');
-  w.document.write('.sl-model{font-size:11pt;font-weight:900;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}');
+  w.document.write('.sl-model{font-size:10pt;font-weight:900;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}');
   w.document.write('.sl-sn{font-size:8.5pt;font-weight:700;font-family:"Courier New",monospace}');
-  w.document.write('.sl-status{background:#000;color:#fff;font-size:9pt;font-weight:900;padding:1mm 1.5mm;line-height:1.15;word-break:break-word}');
-  w.document.write('.sl-xpl{font-weight:700;font-family:"Courier New",monospace;font-size:7.5pt}');
+  w.document.write('.sl-status{background:#000;color:#fff;padding:0.6mm 1.5mm;line-height:1.1;word-break:break-word}');w.document.write('.sl-lbl{font-size:6.5pt;font-weight:700;letter-spacing:0.3px}');w.document.write('.sl-cust{font-size:8.5pt;font-weight:900}');w.document.write('.sl-long{font-size:7pt}');
+  w.document.write('.sl-xpl{font-weight:700;font-family:"Courier New",monospace;font-size:7pt}');
   w.document.write('</style></head><body>');
   w.document.write(statusLabelHtml(t));
   w.document.write('</body></html>'); w.document.close(); setTimeout(function(){w.print();},300);
