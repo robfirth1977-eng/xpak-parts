@@ -3829,6 +3829,9 @@ function renderBoard() {
   var searched = q ? jobs.filter(function(j) {
     return ((j.customer || '') + xpsNum(j.job_number) + (j.serial_number || '') + (j.fault_type || '')).toLowerCase().includes(q);
   }) : jobs;
+  // A drop redraws the board, which can skip the drag-end clean-up, so clear the drag state here as well
+  stopBoardEdgeScroll();
+  document.getElementById('boardCols').classList.remove('dragging');
   var boardStatuses = ALL_ST;
   document.getElementById('boardCols').innerHTML = boardStatuses.map(function(status) {
     var col = SC[status] || '#4a6080';
@@ -3866,16 +3869,39 @@ function toOrderPartsOk(parts, newStatus) {
   return confirm(left.length + ' part' + (left.length === 1 ? ' is' : 's are') + ' still marked "To Order" on this job:\n\n' + list + '\n\nMark them Arrived or Use Stock first so the records are right.\n\nOK = complete the job anyway\nCancel = go back');
 }
 
+// While a job card is dragged near the left or right edge of the board, scroll the board sideways
+var boardDragPos = null, boardScrollTimer = null, boardDragWatching = false;
+function startBoardEdgeScroll() {
+  if (!boardDragWatching) {
+    boardDragWatching = true;
+    document.addEventListener('dragover', function(e) { boardDragPos = { x: e.clientX, y: e.clientY }; });
+  }
+  if (boardScrollTimer) return;
+  boardScrollTimer = setInterval(function() {
+    if (!boardDragPos) return;
+    document.querySelectorAll('.board-wrap').forEach(function(wrap) {
+      var r = wrap.getBoundingClientRect(), EDGE = 90, STEP = 10;
+      if (boardDragPos.y < r.top || boardDragPos.y > r.bottom) return;
+      if (boardDragPos.x > r.right - EDGE) wrap.scrollLeft += STEP;
+      else if (boardDragPos.x < r.left + EDGE) wrap.scrollLeft -= STEP;
+    });
+  }, 16);
+}
+function stopBoardEdgeScroll() {
+  if (boardScrollTimer) { clearInterval(boardScrollTimer); boardScrollTimer = null; }
+  boardDragPos = null;
+}
+
 function initBoardDrag() {
   var dragId = null;
   document.querySelectorAll('.board-card').forEach(function(card) {
     card.addEventListener('dragstart', function(e) {
       dragId = card.dataset.jobId;
-      setTimeout(function(){ card.classList.add('dragging'); document.getElementById('boardCols').classList.add('dragging'); }, 0);
+      setTimeout(function(){ card.classList.add('dragging'); document.getElementById('boardCols').classList.add('dragging'); startBoardEdgeScroll(); }, 0);
       e.dataTransfer.effectAllowed = 'move';
     });
     card.addEventListener('dragend', function() {
-      card.classList.remove('dragging'); document.getElementById('boardCols').classList.remove('dragging');
+      card.classList.remove('dragging'); document.getElementById('boardCols').classList.remove('dragging'); stopBoardEdgeScroll();
       document.querySelectorAll('.board-col-body').forEach(function(c){ c.classList.remove('drag-over'); });
     });
   });
