@@ -1213,6 +1213,21 @@ var _returnToJobPartsAfterEdit = null;
 // which silently breaks every ilike-based "previously serviced" lookup. Strip all whitespace
 // at every save point so serials stay comparable across jobs, loans, stock and site visits.
 function normSerial(s) { return (s || '').replace(/\s+/g, ''); }
+// Find the loan tool with this serial number (or null)
+function loanToolForSerial(serial) {
+  var s = normSerial(serial).toUpperCase();
+  if (!s) return null;
+  return (loanTools || []).find(function(t) { return normSerial(t.serial_number).toUpperCase() === s; }) || null;
+}
+// Set a loan tool's current cycle count. The latest entry wins, even if it is lower (to fix an earlier mistake).
+async function setLoanToolCycleCount(lt, count) {
+  var n = parseInt(count);
+  if (!lt || isNaN(n)) return;
+  try {
+    await db('PATCH', 'loan_tools?id=eq.' + lt.id, { current_cycle_count: n, updated_at: new Date().toISOString() });
+    lt.current_cycle_count = n;
+  } catch(e) { console.error('cycle count sync failed', e); }
+}
 var jobs = [], jobTools = [], editingJob = null, jobFilter = 'OPEN', currentView = 'home', jobViewMode = 'board';
 var jobLoanState = { linkedLoan: null, noLoanNeeded: false, selectedToolId: null };
 var loanTools = [], loans = [], editingLoan = null, editingLoanTool = null, loanView = 'active';
@@ -2126,10 +2141,10 @@ async function saveLoan(){
   if(linkedJobObj){ payload.linked_job=xpsNum(linkedJobObj.job_number); payload.job_id=linkedJobObj.id; }
   else if(!payload.linked_job){ payload.job_id=null; }
   try{
-    if(editingLoan) await db('PATCH','loans?id=eq.'+editingLoan.id,payload);
+    if(editingLoan){ await db('PATCH','loans?id=eq.'+editingLoan.id,payload); if(payload.cycle_count_out!=null && payload.cycle_count_out!==editingLoan.cycle_count_out) await setLoanToolCycleCount(loanTools.find(function(x){return x.id===toolId;}), payload.cycle_count_out); }
     else{
       await db('POST','loans',payload);
-      await db('PATCH','loan_tools?id=eq.'+toolId,{is_available:false,updated_at:new Date().toISOString()});
+      await db('PATCH','loan_tools?id=eq.'+toolId,{is_available:false,updated_at:new Date().toISOString()}); if(payload.cycle_count_out!=null) await setLoanToolCycleCount(loanTools.find(function(x){return x.id===toolId;}), payload.cycle_count_out);
       // Auto-log to customer activity
       try {
         var custMatch = (_custCache||[]).find(function(x){ return x.company_name && x.company_name.toLowerCase()===customer.toLowerCase(); });
@@ -4231,7 +4246,7 @@ async function openEditJobModal(jobId) {
     var existingTools = await db('GET', 'job_tools?job_id=eq.' + j.id + '&select=*&order=tool_number.asc');
     if (existingTools.length) {
       jobToolsLocal = existingTools.map(function(t) {
-        return Object.assign({ _tempId: 'tool_' + t.id, _existingId: t.id, service_fee: t.service_fee||'' }, t, { work_completed: t.work_completed || '' });
+        return Object.assign({ _tempId: 'tool_' + t.id, _existingId: t.id, _origCycle: t.cycle_count, service_fee: t.service_fee||'' }, t, { work_completed: t.work_completed || '' });
       });
     } else {
       // Migrate legacy single-tool job fields into Tool 1
@@ -4585,6 +4600,14 @@ async function saveJob() {
       // anything referencing it later in the same session (e.g. Split Job) targets the row
       // that actually exists, not the one that was just deleted.
       if (jtRes && jtRes[0]) jt._existingId = jtRes[0].id;
+    }
+    // Keep loan tool cycle counts in step with any job tool count that was just changed (latest entry wins)
+    for (var ci = 0; ci < jobToolsLocal.length; ci++) {
+      var cjt = jobToolsLocal[ci];
+      var cNow = (cjt.cycle_count === '' || cjt.cycle_count == null) ? '' : String(cjt.cycle_count);
+      var cWas = cjt._origCycle == null ? '' : String(cjt._origCycle);
+      if (cNow && cNow !== cWas) await setLoanToolCycleCount(loanToolForSerial(cjt.serial_number), cNow);
+      cjt._origCycle = cjt.cycle_count;
     }
     // Save job parts — each part saved independently so one failure doesn't block others
     var partErrors = [];
