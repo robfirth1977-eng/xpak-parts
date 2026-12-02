@@ -1031,10 +1031,9 @@
     </div>
     <button id="btnMarkReturned" onclick="markLoanReturned()" style="display:none;width:100%;padding:11px;background:transparent;color:#10b981;border:1px solid #10b981;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;margin-top:8px">&#10003; Mark as Returned</button>
     <div style="display:flex;gap:8px;margin-top:8px">
-    <button id="btnPrintLoanTag" onclick="printLoanTag()" style="display:none;flex:1;padding:11px;background:transparent;color:#a78bfa;border:1px solid #a78bfa;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">Print Loan Tag</button>
     <button id="btnPrintLoanForm" onclick="printLoanForm()" style="display:none;flex:1;padding:11px;background:transparent;color:#a78bfa;border:1px solid #a78bfa;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">Print Loan Form</button>
     </div>
-    <button id="btnPrintShelfCard" onclick="printShelfCard()" style="display:none;width:100%;padding:11px;background:transparent;color:#00c8e0;border:1px solid #00c8e0;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;margin-top:8px">Print Shelf Card (leave on shelf)</button>
+    <button id="btnPrintStatusCard" onclick="printToolStatusLabel(editingLoan.loan_tool_id)" style="display:none;width:100%;padding:11px;background:transparent;color:#00c8e0;border:1px solid #00c8e0;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;margin-top:8px">Print Status Card (leave on shelf)</button>
     <button class="btn-delete" id="btnDeleteLoan" onclick="deleteLoan()" style="display:none">Delete This Loan</button>
   </div>
 </div>
@@ -1977,9 +1976,8 @@ function openNewLoanModal(){
   _loanPhotos=[]; var lps=document.getElementById('loanPhotosSection'); if(lps) lps.style.display='none';
   document.getElementById('lReturnSection').style.display='none';
   document.getElementById('btnMarkReturned').style.display='none';
-  document.getElementById('btnPrintLoanTag').style.display='none';
   document.getElementById('btnPrintLoanForm').style.display='none';
-  document.getElementById('btnPrintShelfCard').style.display='none';
+  document.getElementById('btnPrintStatusCard').style.display='none';
   document.getElementById('btnDeleteLoan').style.display='none';
   document.getElementById('btnSaveLoan').onclick=saveLoan; document.getElementById('btnSaveLoan').textContent='Save Loan'; document.getElementById('btnSaveLoan').style.background='#a78bfa';
   var sel=document.getElementById('lToolId');
@@ -2009,9 +2007,8 @@ function openEditLoanModal(loanId){
   var isR=l.status==='RETURNED';
   document.getElementById('lReturnSection').style.display=isR?'block':'none';
   document.getElementById('btnMarkReturned').style.display=isR?'none':'block';
-  document.getElementById('btnPrintLoanTag').style.display='block';
   document.getElementById('btnPrintLoanForm').style.display='block';
-  document.getElementById('btnPrintShelfCard').style.display=isR?'none':'block';
+  document.getElementById('btnPrintStatusCard').style.display='block';
   document.getElementById('btnDeleteLoan').style.display='block';
   document.getElementById('btnSaveLoan').onclick=saveLoan; document.getElementById('btnSaveLoan').textContent='Save Loan'; document.getElementById('btnSaveLoan').style.background='#a78bfa';
   fillLoanJobOptions(); onLoanJobRefChange(false);
@@ -2197,59 +2194,6 @@ async function markLoanReturned(){
     finally{btn.disabled=false;}
   };
 }
-function printLoanTag(){
-  var l=editingLoan; if(!l) return;
-  var tool=loanTools.find(function(t){return t.id===l.loan_tool_id;}), toolName=tool?tool.name:'Unknown Tool', toolSN=tool&&tool.serial_number?tool.serial_number:'';
-  var w=window.open('','_blank');
-  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+xplNum(l.loan_number)+'</title><style>@page{size:89mm 50mm;margin:2mm}*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;width:85mm}.tag{border:0.5mm solid #000;border-radius:2mm;padding:3mm 4mm}.header{display:flex;justify-content:space-between;align-items:center;border-bottom:0.4mm solid #000;padding-bottom:2mm;margin-bottom:2.5mm}.xpl{font-size:18pt;font-weight:900;font-family:"Courier New",monospace}.brand{font-size:8pt;font-weight:700;color:#555;text-align:right;text-transform:uppercase}.tool-name{font-size:13pt;font-weight:900;margin-bottom:1mm}.sn{font-size:9pt;color:#333;margin-bottom:2.5mm}.row{display:flex;justify-content:space-between;margin-bottom:1.5mm}.lbl{font-size:7.5pt;font-weight:700;color:#666;text-transform:uppercase}.val{font-size:8.5pt;font-weight:700;text-align:right}</style></head><body>');
-  w.document.write('<div class="tag"><div class="header"><div class="xpl">'+xplNum(l.loan_number)+'</div><div class="brand">X-Pak<br>Loan Tool</div></div>');
-  w.document.write('<div class="tool-name">'+toolName+'</div>');
-  if(toolSN) w.document.write('<div class="sn">S/N: '+toolSN+(l.condition_out?' &middot; '+l.condition_out:'')+'</div>');
-  w.document.write('<div class="row"><span class="lbl">Customer</span><span class="val">'+(l.customer||'')+'</span></div>');
-  if(l.contact_name) w.document.write('<div class="row"><span class="lbl">Contact</span><span class="val">'+l.contact_name+(l.mobile?' '+l.mobile:'')+'</span></div>');
-  w.document.write('<div class="row"><span class="lbl">Date Out</span><span class="val">'+fmtDate(l.loaned_date)+'</span></div>');
-  if(l.expected_return) w.document.write('<div class="row"><span class="lbl">Return By</span><span class="val">'+fmtDate(l.expected_return)+'</span></div>');
-  if(l.loaned_by) w.document.write('<div class="row"><span class="lbl">Loaned By</span><span class="val">'+l.loaned_by+'</span></div>');
-  w.document.write('</div></body></html>'); w.document.close(); setTimeout(function(){w.print();},300);
-}
-function printShelfCard(){
-  var l=editingLoan; if(!l) return;
-  var tool=loanTools.find(function(t){return t.id===l.loan_tool_id;}), toolName=tool?tool.name:'Unknown Tool', toolSN=tool&&tool.serial_number?tool.serial_number:'';
-  var today=new Date(); today.setHours(0,0,0,0);
-  var isOverdue=l.expected_return&&new Date(l.expected_return)<today;
-  var isTrial=!!l.is_trial;
-  var col=isOverdue?'#ef4444':isTrial?'#f59e0b':'#a78bfa';
-  var statusLabel=isOverdue?'OVERDUE':isTrial?'ON TRIAL':'ON LOAN';
-  var w=window.open('','_blank');
-  if(!w){showToast('Allow pop-ups to print labels','error');return;}
-  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Shelf Card - '+toolName+'</title><style>');
-  w.document.write('@page{size:89mm 60mm;margin:2mm}*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;width:85mm}');
-  // Border still carries the status color for a future colour printer; black text/background below is what guarantees legibility on a monochrome Dymo today
-  w.document.write('.card{border:1mm solid '+col+';border-radius:2mm;padding:3mm 4mm;display:flex;flex-direction:column}');
-  w.document.write('.status{background:#000;color:#fff;font-size:13pt;font-weight:900;text-align:center;padding:2mm;border-radius:1.5mm;letter-spacing:1px}');
-  w.document.write('.tool-name{font-size:16pt;font-weight:900;color:#000;line-height:1.1;margin-top:2mm;word-break:break-word}');
-  w.document.write('.sn-row{display:flex;align-items:baseline;gap:1.5mm;margin-top:1mm}');
-  w.document.write('.sn-lbl{font-size:6.5pt;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:0.5px}');
-  w.document.write('.sn-val{font-size:11pt;font-weight:900;font-family:"Courier New",monospace;color:#000}');
-  w.document.write('.cust-lbl{font-size:7pt;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:0.5px;margin-top:2.5mm}');
-  w.document.write('.cust-val{font-size:15pt;font-weight:900;color:#000;line-height:1.1;word-break:break-word}');
-  w.document.write('.meta{display:flex;justify-content:space-between;margin-top:2.5mm;padding-top:2mm;border-top:0.3mm solid #ccc}');
-  w.document.write('.meta-item{font-size:8pt;color:#333}');
-  w.document.write('.meta-lbl{font-size:6.5pt;color:#888;text-transform:uppercase;font-weight:700}');
-  w.document.write('</style></head><body>');
-  w.document.write('<div class="card">');
-  w.document.write('<div class="status">'+statusLabel+'</div>');
-  w.document.write('<div class="tool-name">'+toolName+'</div>');
-  if(toolSN) w.document.write('<div class="sn-row"><span class="sn-lbl">S/N</span><span class="sn-val">'+toolSN+'</span></div>');
-  w.document.write('<div class="cust-lbl">Currently With</div>');
-  w.document.write('<div class="cust-val">'+(l.customer||'Unknown')+'</div>');
-  w.document.write('<div class="meta">');
-  w.document.write('<div class="meta-item"><div class="meta-lbl">Out</div>'+fmtDate(l.loaned_date)+'</div>');
-  if(l.expected_return) w.document.write('<div class="meta-item" style="text-align:right"><div class="meta-lbl">Due Back</div>'+fmtDate(l.expected_return)+'</div>');
-  w.document.write('</div>');
-  w.document.write('</div>');
-  w.document.write('</body></html>'); w.document.close(); setTimeout(function(){w.print();},300);
-}
 
 function toolStatusFor(toolId){
   var al=loans.find(function(l){return l.loan_tool_id===toolId&&l.status!=='RETURNED';});
@@ -2263,7 +2207,7 @@ function statusLabelHtml(t, xpsOverride){
   if(s.onLoan) return '<div class="sl"><div class="sl-big">On Loan</div><div class="sl-strip">'+s.xpl+' '+s.customer+'</div></div>';
   if(t.is_available) return null;
   var jn=xpsOverride||inServiceJobNumber(t);
-  return '<div class="sl"><div class="sl-big">In for Service</div><div class="sl-strip">'+(jn?xpsNum(jn):'&nbsp;')+'</div></div>';
+  return '<div class="sl"><div class="sl-big">In for Service</div><div class="sl-strip">'+(jn?xpsNum(jn):('S/N '+(t.serial_number||'-')))+'</div></div>';
 }
 // The open X-Pak internal job for this tool's serial (its In for Service job), or null
 function inServiceJobNumber(t){
@@ -2282,7 +2226,7 @@ function printStatusLabels(tools, xpsOverride){
     '.sl-page{width:89mm;height:28mm;page-break-after:always;overflow:hidden}.sl-page:last-child{page-break-after:auto}'+
     '.sl{width:89mm;height:28mm;padding:1.5mm 4mm;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}'+
     '.sl-big{font-size:20pt;font-weight:900;line-height:1;white-space:nowrap;text-align:center}'+
-    '.sl-strip{border:0.6mm solid #000;color:#000;font-size:10pt;font-weight:900;text-align:center;padding:0.6mm 2mm;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
+    '.sl-strip{border:0.6mm solid #000;color:#000;font-size:14pt;font-weight:900;text-align:center;padding:0.6mm 2mm;line-height:1.1;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}'+
     '</style></head><body>'+body+'</body></html>');
   w.document.close(); setTimeout(function(){ w.print(); },300);
 }
