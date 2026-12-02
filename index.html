@@ -1072,6 +1072,7 @@
     </div>
     <button id="btnPrintIdLabel" onclick="printToolIdLabel()" style="display:none;width:100%;padding:11px;background:transparent;color:#00c8e0;border:1px solid #00c8e0;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;margin-top:8px">Print ID Label</button>
     <button id="btnPrintStatusLabel" onclick="printToolStatusLabel(editingLoanTool.id)" style="display:none;width:100%;padding:11px;background:transparent;color:#00c8e0;border:1px solid #00c8e0;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;margin-top:8px">Print Status Label (bin tag)</button>
+    <button id="btnMarkAvailable" onclick="markToolAvailable()" style="display:none;width:100%;padding:11px;background:transparent;color:#10b981;border:1px solid #10b981;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;margin-top:8px">Mark Available (service done)</button>
     <button class="btn-delete" id="btnDeleteLoanTool" onclick="deleteLoanTool()" style="display:none">Remove from Register</button>
   </div>
 </div>
@@ -2177,18 +2178,21 @@ async function markLoanReturned(){
   if(isTrial) document.getElementById('lTrialOutcomeField').style.display='block';
   var btn=document.getElementById('btnSaveLoan'); btn.textContent='Save & Mark Returned'; btn.style.background='#10b981';
   btn.onclick=async function(){
-    var toolId=editingLoan.loan_tool_id; btn.disabled=true;
+    var toolId=editingLoan.loan_tool_id; btn.disabled=true; var xpsNo=null;
     var trialOutcome=document.getElementById('lTrialOutcome').value||null;
     if(isTrial&&!trialOutcome){showToast('Select a trial outcome first','error');btn.disabled=false;return;}
     try{
       await db('PATCH','loans?id=eq.'+editingLoan.id,{status:'RETURNED',returned_date:document.getElementById('lReturnedDate').value||new Date().toISOString().split('T')[0],condition_in:document.getElementById('lConditionIn').value||null,cycle_count_in:parseInt(document.getElementById('lCycleCountIn').value)||null,photo_in:document.getElementById('lPhotoIn').value||null,trial_outcome:trialOutcome,updated_at:new Date().toISOString()});
       // Only mark tool available if loan (not trial) OR trial returned to stock
       if(!isTrial||trialOutcome==='Returned to Stock'){
-        var retPatch={is_available:true,updated_at:new Date().toISOString()}; var cin=parseInt(document.getElementById('lCycleCountIn').value); if(!isNaN(cin)) retPatch.current_cycle_count=cin; await db('PATCH','loan_tools?id=eq.'+toolId,retPatch); var tidx=loanTools.findIndex(function(x){return x.id===toolId;}); if(tidx>-1&&!isNaN(cin)) loanTools[tidx].current_cycle_count=cin;
+        var retPatch={is_available:false,updated_at:new Date().toISOString()}; var cin=parseInt(document.getElementById('lCycleCountIn').value); if(!isNaN(cin)) retPatch.current_cycle_count=cin; await db('PATCH','loan_tools?id=eq.'+toolId,retPatch); var tidx=loanTools.findIndex(function(x){return x.id===toolId;}); if(tidx>-1&&!isNaN(cin)) loanTools[tidx].current_cycle_count=cin;
+        // Every tool that comes back is In for Service: open (or reuse) an X-Pak internal service job for it
+        var rtool=loanTools.find(function(x){return x.id===toolId;});
+        if(rtool){ try{ xpsNo=await createRepairJobForLoanTool(rtool.name, rtool.serial_number, 'Loan tool returned - in for service.'); }catch(e2){ showToast('Service job not created: '+e2.message,'error'); } }
       }
       var toastMsg=isTrial?'Trial closed — '+trialOutcome:'Returned';
       showToast(toastMsg); closeLoanModal(); await loadLoans();
-      if(!isTrial||trialOutcome==='Returned to Stock') offerStatusLabel(toolId);
+      if(!isTrial||trialOutcome==='Returned to Stock') offerStatusLabel(toolId, xpsNo);
     }catch(e){showToast('Failed: '+e.message,'error');}
     finally{btn.disabled=false;}
   };
@@ -2251,39 +2255,40 @@ function toolStatusFor(toolId){
   var al=loans.find(function(l){return l.loan_tool_id===toolId&&l.status!=='RETURNED';});
   return al?{onLoan:true,customer:al.customer||'Unknown customer',xpl:xplNum(al.loan_number)}:{onLoan:false};
 }
-// Status tag for the bin: black text only (DYMO is monochrome). Shows the model, serial and where the tool is.
-function statusLabelHtml(t){
+// Bin status card (89 x 28 mm, black text only): a big status word, and a black strip with the MainFlow reference.
+// On loan: "On Loan" + the XPL number and customer. Returned and not cleared: "In for Service" + the XPS number of the
+// open X-Pak internal job. Available: no card (returns null), because the Available sticker is already in the bin.
+function statusLabelHtml(t, xpsOverride){
   var s=toolStatusFor(t.id);
-  var statusHtml=s.onLoan
-    ? '<div class="sl-status"><div class="sl-lbl">ON LOAN TO:</div><div class="sl-cust'+(s.customer.length>26?' sl-long':'')+'">'+s.customer+' <span class="sl-xpl">&middot; '+s.xpl+'</span></div></div>'
-    : '<div class="sl-status"><div class="sl-cust">IN WORKSHOP</div></div>';
-  return '<div class="sl">'+
-    '<div class="sl-model">'+(t.name||'')+'</div>'+
-    '<div class="sl-sn">S/N '+(t.serial_number||'-')+'</div>'+
-    statusHtml+
-  '</div>';
+  if(s.onLoan) return '<div class="sl"><div class="sl-big">On Loan</div><div class="sl-strip">'+s.xpl+' '+s.customer+'</div></div>';
+  if(t.is_available) return null;
+  var jn=xpsOverride||inServiceJobNumber(t);
+  return '<div class="sl"><div class="sl-big">In for Service</div><div class="sl-strip">'+(jn?xpsNum(jn):'&nbsp;')+'</div></div>';
 }
-function printStatusLabels(tools){
+// The open X-Pak internal job for this tool's serial (its In for Service job), or null
+function inServiceJobNumber(t){
+  var sn=normSerial(t.serial_number).toUpperCase(); if(!sn) return null;
+  var j=(jobs||[]).find(function(x){ return isInternalJob(x) && normSerial(x.serial_number).toUpperCase()===sn && x.status!=='COMPLETED' && x.status!=='INVOICED AND SENT'; });
+  return j ? j.job_number : null;
+}
+function printStatusLabels(tools, xpsOverride){
+  var pages=tools.map(function(t){ return statusLabelHtml(t, xpsOverride); }).filter(function(c){ return !!c; });
+  if(!pages.length){ showToast('Available tools have no card - the Available sticker is already in the bin','error'); return; }
   var w=window.open('','_blank');
   if(!w){showToast('Allow pop-ups to print labels','error');return;}
-  var body=tools.map(function(t){ return '<div class="sl-page">'+statusLabelHtml(t)+'</div>'; }).join('');
+  var body=pages.map(function(c){ return '<div class="sl-page">'+c+'</div>'; }).join('');
   w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Status labels</title><style>'+
     '@page{size:89mm 28mm;margin:0}*{box-sizing:border-box;margin:0;padding:0}html,body{font-family:Arial,sans-serif;color:#000}'+
     '.sl-page{width:89mm;height:28mm;page-break-after:always;overflow:hidden}.sl-page:last-child{page-break-after:auto}'+
-    '.sl{width:89mm;height:28mm;padding:1.5mm 2mm;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}'+
-    '.sl-model{font-size:10pt;font-weight:900;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
-    '.sl-sn{font-size:8.5pt;font-weight:700;font-family:"Courier New",monospace}'+
-    '.sl-status{background:#000;color:#fff;padding:0.6mm 1.5mm;line-height:1.1;word-break:break-word}'+
-    '.sl-lbl{font-size:6.5pt;font-weight:700;letter-spacing:0.3px}'+
-    '.sl-cust{font-size:8.5pt;font-weight:900}'+
-    '.sl-long{font-size:7pt}'+
-    '.sl-xpl{font-weight:700;font-family:"Courier New",monospace;font-size:7pt}'+
+    '.sl{width:89mm;height:28mm;padding:1.5mm 4mm;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}'+
+    '.sl-big{font-size:20pt;font-weight:900;line-height:1;white-space:nowrap;text-align:center}'+
+    '.sl-strip{border:0.6mm solid #000;color:#000;font-size:10pt;font-weight:900;text-align:center;padding:0.6mm 2mm;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
     '</style></head><body>'+body+'</body></html>');
   w.document.close(); setTimeout(function(){ w.print(); },300);
 }
-function printToolStatusLabel(toolId){
+function printToolStatusLabel(toolId, xpsOverride){
   var t=loanTools.find(function(x){return x.id===toolId;}); if(!t){showToast('Tool not found','error');return;}
-  printStatusLabels([t]);
+  printStatusLabels([t], xpsOverride);
 }
 function printSelectedStatusLabels(){
   var tools=loanTools.filter(function(t){ return !!loanToolSel[t.id]; });
@@ -2291,9 +2296,9 @@ function printSelectedStatusLabels(){
   printStatusLabels(tools);
 }
 // After a loan goes out or comes back, offer to print the bin tag (never prints without a yes).
-function offerStatusLabel(toolId){
+function offerStatusLabel(toolId, xpsOverride){
   var t=loanTools.find(function(x){return x.id===toolId;}); if(!t) return;
-  if(confirm('Print a status label for '+(t.name||'tool')+' (S/N '+(t.serial_number||'-')+')?')) printToolStatusLabel(toolId);
+  if(confirm('Print a status label for '+(t.name||'tool')+' (S/N '+(t.serial_number||'-')+')?')) printToolStatusLabel(toolId, xpsOverride);
 }
 
 function printLoanForm(){
@@ -2465,8 +2470,8 @@ async function deleteLoan(){
   }catch(e){showToast('Delete failed','error');}
 }
 function openLoanToolModal(toolId){
-  if(toolId){var t=loanTools.find(function(x){return x.id===toolId;}); if(!t) return; editingLoanTool=t; document.getElementById('loanToolModalTitle').textContent='Edit Loan Tool'; document.getElementById('ltName').value=t.name||''; document.getElementById('ltSerial').value=t.serial_number||''; document.getElementById('ltCondition').value=t.condition||''; document.getElementById('ltCycleCount').value=t.current_cycle_count!=null?t.current_cycle_count:''; document.getElementById('ltLocation').value=t.location||''; document.getElementById('ltXpakName').value=t.xpak_name||''; document.getElementById('ltXpakCode').value=t.xpak_code||''; document.getElementById('ltNotes').value=t.notes||''; document.getElementById('ltManufDate').value=t.date_of_manufacture||''; document.getElementById('ltWarranty').value=t.warranty_period||''; updateLtWarrantyColor(); document.getElementById('btnDeleteLoanTool').style.display='block'; document.getElementById('btnPrintIdLabel').style.display='block'; document.getElementById('btnPrintStatusLabel').style.display='block';}
-  else{editingLoanTool=null; document.getElementById('loanToolModalTitle').textContent='Add Loan Tool'; ['ltName','ltSerial','ltNotes','ltLocation','ltXpakName','ltXpakCode','ltCycleCount','ltManufDate','ltWarranty'].forEach(function(id){document.getElementById(id).value='';}); document.getElementById('ltCondition').value=''; document.getElementById('btnDeleteLoanTool').style.display='none'; document.getElementById('btnPrintStatusLabel').style.display='none';}
+  if(toolId){var t=loanTools.find(function(x){return x.id===toolId;}); if(!t) return; editingLoanTool=t; document.getElementById('loanToolModalTitle').textContent='Edit Loan Tool'; document.getElementById('ltName').value=t.name||''; document.getElementById('ltSerial').value=t.serial_number||''; document.getElementById('ltCondition').value=t.condition||''; document.getElementById('ltCycleCount').value=t.current_cycle_count!=null?t.current_cycle_count:''; document.getElementById('ltLocation').value=t.location||''; document.getElementById('ltXpakName').value=t.xpak_name||''; document.getElementById('ltXpakCode').value=t.xpak_code||''; document.getElementById('ltNotes').value=t.notes||''; document.getElementById('ltManufDate').value=t.date_of_manufacture||''; document.getElementById('ltWarranty').value=t.warranty_period||''; updateLtWarrantyColor(); document.getElementById('btnDeleteLoanTool').style.display='block'; document.getElementById('btnPrintIdLabel').style.display='block'; document.getElementById('btnPrintStatusLabel').style.display='block'; document.getElementById('btnMarkAvailable').style.display=(!t.is_available && !loans.some(function(l){return l.loan_tool_id===t.id && l.status!=='RETURNED';}))?'block':'none';}
+  else{editingLoanTool=null; document.getElementById('loanToolModalTitle').textContent='Add Loan Tool'; ['ltName','ltSerial','ltNotes','ltLocation','ltXpakName','ltXpakCode','ltCycleCount','ltManufDate','ltWarranty'].forEach(function(id){document.getElementById(id).value='';}); document.getElementById('ltCondition').value=''; document.getElementById('btnDeleteLoanTool').style.display='none'; document.getElementById('btnPrintStatusLabel').style.display='none'; document.getElementById('btnMarkAvailable').style.display='none';}
   document.getElementById('loanToolOverlay').classList.add('show');
   setTimeout(function(){document.getElementById('ltName').focus();},100);
 }
@@ -2561,14 +2566,14 @@ function printToolIdLabel() {
 }
 // A loan tool saved as "Needs repair" gets its own internal repair job, so it shows on the board
 // and parts can be ordered against it. Skips if an open repair job already exists for this serial.
-async function createRepairJobForLoanTool(name, serial) {
+async function createRepairJobForLoanTool(name, serial, issueText) {
   if (!serial) return null;
   var open = (jobs || []).find(function(j) { return isInternalJob(j) && j.serial_number === serial && j.status !== 'COMPLETED'; });
   if (open) return open.job_number;
   var mach = (machines || []).find(function(m) { return m.name === name; });
   var jn = await nextJobNumber();
   var today = new Date().toISOString().slice(0, 10);
-  var issue = 'Loan tool marked Needs repair in the loan tool register.';
+  var issue = issueText || 'Loan tool marked Needs repair in the loan tool register.';
   await db('POST', 'jobs', { job_number: jn, status: 'NEW JOB', customer: INTERNAL_ACCOUNT, machine_id: mach ? mach.id : null, serial_number: serial, customer_issue: issue, no_loan_needed: true, received_at: today, labour_rate: 120, followup_required: false });
   var rows = await db('GET', 'jobs?job_number=eq.' + jn + '&select=id');
   if (!Array.isArray(rows) || rows.length !== 1) throw new Error('repair job ' + jn + ' not found after save');
@@ -2583,6 +2588,18 @@ async function saveLoanTool(){
   var wasRepair=!!(editingLoanTool&&editingLoanTool.condition==='Needs repair'); var nowRepair=payload.condition==='Needs repair';
   try{if(editingLoanTool){await db('PATCH','loan_tools?id=eq.'+editingLoanTool.id,payload);showToast('Tool updated');await loadLoans();var r2=loanTools.find(function(x){return x.id===editingLoanTool.id;});if(r2)editingLoanTool=r2;}else{await db('POST','loan_tools',payload);showToast('Tool added');closeLoanToolModal();await loadLoans();}if(nowRepair&&!wasRepair){var rjn=await createRepairJobForLoanTool(name,payload.serial_number);if(rjn)showToast('Repair job '+xpsNum(rjn)+' created');}}
   catch(e){showToast('Save failed: '+e.message,'error');}finally{btn.disabled=false;btn.textContent='Save Tool';}
+}
+// Service done: the tool can be lent again. Its In for Service job stays as it is (close it in the job list).
+async function markToolAvailable(){
+  if(!editingLoanTool) return;
+  var lt=editingLoanTool;
+  var patch={is_available:true,updated_at:new Date().toISOString()};
+  if(lt.condition==='Needs repair') patch.condition='Good';
+  try{
+    await db('PATCH','loan_tools?id=eq.'+lt.id,patch);
+    showToast('Marked Available - put the Available sticker back in the bin');
+    closeLoanToolModal(); await loadLoans();
+  }catch(e){showToast('Failed: '+e.message,'error');}
 }
 async function deleteLoanTool(){
   if(!editingLoanTool) return;
