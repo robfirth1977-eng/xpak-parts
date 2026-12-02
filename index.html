@@ -3601,78 +3601,7 @@ function setJobFilter(f, btn) {
   btn.classList.add('active');
   if (f==='UNORDERED') loadUnorderedJobs(); else renderJobs();
 }
-// ── TODAY VIEW: parts still to order, and the next step for each open job ──
-function closeToday() { var ov = document.getElementById('todayOverlay'); if (ov) ov.classList.remove('show'); }
-async function openToday() {
-  var ov = document.getElementById('todayOverlay');
-  if (!ov) {
-    ov = document.createElement('div');
-    ov.className = 'overlay';
-    ov.id = 'todayOverlay';
-    ov.onclick = function(e) { if (e.target === this) closeToday(); };
-    ov.innerHTML = '<div class="modal" id="todayModal" style="max-width:760px;width:100%;margin:auto;border-radius:16px;border-top:2px solid #f59e0b"></div>';
-    document.body.appendChild(ov);
-  }
-  ov.classList.add('show');
-  var m = document.getElementById('todayModal');
-  m.innerHTML = '<div style="color:#4a6080;padding:20px">Loading Today...</div>';
-  try {
-    var jRows = await db('GET', 'jobs?select=id,job_number,customer,status,followup_notes,customer_notes,next_step_due&status=neq.COMPLETED&status=neq.INVOICED%20AND%20SENT&order=job_number.asc&limit=1000');
-    var pRows = await db('GET', 'job_parts?select=job_id,part_key_no,part_description,machine_name,quantity,status&status=eq.to_order&limit=1000');
-    renderToday(jRows, pRows);
-  } catch (e) {
-    m.innerHTML = '<div style="color:#ef4444;padding:20px">Could not load Today: ' + _orEsc(e.message) + '</div>';
-  }
-}
 function isOnHoldJob(j) { return /on hold/i.test(j.customer_notes || ''); }
-function openJobFromToday(jobId) { closeToday(); openEditJobModal(jobId); }
-function renderToday(allOpenJobs, toOrder) {
-  var m = document.getElementById('todayModal');
-  // Jobs marked On Hold (customer_notes says so) are left off Today
-  var openJobs = allOpenJobs.filter(function(j) { return !isOnHoldJob(j); });
-  var heldCount = allOpenJobs.length - openJobs.length;
-  var openIds = {};
-  openJobs.forEach(function(j) { openIds[j.id] = true; });
-  var partsByJob = {};
-  toOrder.forEach(function(p) { if (openIds[p.job_id]) (partsByJob[p.job_id] = partsByJob[p.job_id] || []).push(p); });
-  // Job number is a link: opens that job's edit window
-  var jobLink = function(j) { return '<a href="#" onclick="openJobFromToday(\'' + j.id + '\'); return false;" style="color:#60a5fa;text-decoration:underline;cursor:pointer">' + _orEsc(xpsNum(j.job_number)) + '</a>'; };
-  var today = new Date().toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'short' });
-  var h = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><div><div style="font-size:18px;font-weight:700;color:#e2e8f0">Today</div><div style="font-size:12px;color:#4a6080">' + _orEsc(today) + '</div></div><button class="modal-close" onclick="closeToday()">&times;</button></div>';
-
-  // Section 1: parts still to order, grouped by job
-  var withParts = openJobs.filter(function(j) { return partsByJob[j.id]; });
-  h += '<div class="home-section-title" style="margin-top:4px">Parts to order (' + withParts.length + ' job' + (withParts.length === 1 ? '' : 's') + ')</div>';
-  if (!withParts.length) h += '<div style="font-size:12px;color:#4a6080;padding:6px 0 12px">No parts waiting to be ordered.</div>';
-  withParts.forEach(function(j) {
-    h += '<div style="background:#0d1520;border:1px solid #1e3050;border-left:3px solid #f59e0b;border-radius:8px;padding:10px 12px;margin:6px 0">';
-    h += '<div style="font-size:13px;font-weight:700;color:#e2e8f0">' + jobLink(j) + ' &middot; ' + _orEsc(j.customer || 'No customer') + '</div>';
-    h += '<div style="font-size:11px;color:#4a6080;margin-bottom:6px">' + _orEsc(j.status) + '</div>';
-    partsByJob[j.id].forEach(function(p) {
-      h += '<div style="font-size:12px;color:#c0d0e0;padding:2px 0">' + _orEsc(p.quantity) + ' x <b>' + _orEsc(p.part_key_no || '') + '</b> ' + _orEsc(p.part_description || '') + (p.machine_name ? ' <span style="color:#4a6080">(' + _orEsc(p.machine_name) + ')</span>' : '') + '</div>';
-    });
-    h += '</div>';
-  });
-
-  // Section 2: next step for each open job (jobs with no next step first)
-  var sorted = openJobs.slice().sort(function(a, b) {
-    var ea = a.followup_notes ? 1 : 0, eb = b.followup_notes ? 1 : 0;
-    return (ea - eb) || (a.job_number - b.job_number);
-  });
-  h += '<div class="home-section-title" style="margin-top:18px">Next step for each open job (' + sorted.length + ')</div>';
-  sorted.forEach(function(j) {
-    var empty = !j.followup_notes;
-    h += '<div style="display:grid;grid-template-columns:minmax(120px,1fr) 2fr 150px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #1e3050">';
-    h += '<div><div style="font-size:12px;font-weight:700">' + jobLink(j) + '</div><div style="font-size:11px;color:#4a6080">' + _orEsc(j.customer || '') + '</div><div style="font-size:10px;color:#4a6080">' + _orEsc(j.status) + '</div></div>';
-    h += '<input type="text" id="nxt_' + j.id + '" value="' + _orEsc(j.followup_notes || '') + '" placeholder="Next step: what, who, by when" style="width:100%;box-sizing:border-box;padding:7px 9px;border-radius:6px;border:1px solid ' + (empty ? '#f97316' : '#1e3050') + ';background:#0a1018;color:#e2e8f0;font-size:12px" onchange="saveNextStep(\'' + j.id + '\', this)">';
-    h += '<input type="date" value="' + _orEsc(j.next_step_due || '') + '" title="Due date" style="width:100%;box-sizing:border-box;padding:7px 8px;border-radius:6px;border:1px solid #1e3050;background:#0a1018;color:#e2e8f0;font-size:12px" onchange="saveNextStepDue(\'' + j.id + '\', this)">';
-    h += '<button type="button" onclick="markNextStepDone(\'' + j.id + '\')" style="padding:7px 10px;border-radius:6px;border:1px solid #16a34a;background:#14532d;color:#dcfce7;font-size:12px;cursor:pointer;white-space:nowrap">Done</button>';
-    h += '</div>';
-  });
-  h += '<div style="font-size:11px;color:#4a6080;margin-top:10px">Orange box = no next step set yet. Type it and press Tab to save. Done logs the step to the job and clears it.</div>';
-  if (heldCount) h += '<div style="font-size:11px;color:#4a6080;margin-top:6px">' + heldCount + ' job' + (heldCount === 1 ? ' is' : 's are') + ' on hold and left off this list.</div>';
-  m.innerHTML = h;
-}
 async function saveNextStep(jobId, el) {
   var val = (el.value || '').trim();
   try {
@@ -3694,7 +3623,7 @@ async function markNextStepDone(jobId) {
     var j = jobs.find(function(x) { return x.id === jobId; });
     if (j) { j.followup_notes = null; j.next_step_due = null; }
     showToast('Marked done and logged to the job');
-    await openToday();
+    refreshNextStepViews();
   } catch (e) { showToast('Could not mark done: ' + e.message, 'error'); }
 }
 // Due date for a next step (Today row date box)
@@ -3709,7 +3638,7 @@ async function saveNextStepDue(jobId, el) {
 }
 
 // ── CALENDAR: next steps by due date, and site visits by visit date ──
-var _calAnchor = null, _calView = 'month';
+var _calAnchor = null, _calView = 'day';
 function closeCalendar() { var ov = document.getElementById('calOverlay'); if (ov) ov.classList.remove('show'); }
 function calDayKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function calShortDate(key) { return new Date(key + 'T00:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); }
@@ -3751,16 +3680,17 @@ function calShift(n) {
   loadCalendar();
 }
 function calToday() { var now = new Date(); _calAnchor = new Date(now.getFullYear(), now.getMonth(), now.getDate()); loadCalendar(); }
+function refreshNextStepViews() { var ov = document.getElementById('calOverlay'); if (ov && ov.classList.contains('show')) loadCalendar(); }
 async function loadCalendar() {
   var m = document.getElementById('calModal');
   m.innerHTML = '<div style="color:#4a6080;padding:20px">Loading calendar...</div>';
   var r = calRange();
   var from = calDayKey(r.from), to = calDayKey(r.to);
   try {
-    // Open next steps (all dates, so overdue always shows) and site visits in the range shown
-    var jRows = await db('GET', 'jobs?select=id,job_number,customer,status,followup_notes,customer_notes,next_step_due,next_step_owner&status=neq.COMPLETED&status=neq.INVOICED%20AND%20SENT&followup_notes=not.is.null&order=job_number.asc&limit=1000');
+    var jRows = await db('GET', 'jobs?select=id,job_number,customer,status,followup_notes,customer_notes,next_step_due,next_step_owner&status=neq.COMPLETED&status=neq.INVOICED%20AND%20SENT&order=job_number.asc&limit=1000');
+    var pRows = await db('GET', 'job_parts?select=job_id,part_key_no,part_description,machine_name,quantity,status&status=eq.to_order&limit=1000');
     var vRows = await db('GET', 'site_visits?select=id,visit_number,customer,visit_date,status&visit_date=gte.' + from + '&visit_date=lte.' + to + '&order=visit_date.asc&limit=1000');
-    renderCalendar(jRows, vRows);
+    renderCalendar(jRows, pRows, vRows);
   } catch (e) {
     m.innerHTML = '<div style="color:#ef4444;padding:20px">Could not load calendar: ' + _orEsc(e.message) + '</div>';
   }
@@ -3778,6 +3708,17 @@ function calJobLineHtml(j, todayKey) {
     '<div style="color:' + (late ? '#fca5a5' : '#8aa8c0') + ';font-size:11px">' + _orEsc(when) + ' &middot; ' + _orEsc(owner) + '</div>' +
     '</div>';
 }
+// One row of the next steps list: text box, due date box and Done
+function calNextRowHtml(j) {
+  var empty = !j.followup_notes;
+  var inputStyle = 'width:100%;box-sizing:border-box;padding:7px 9px;border-radius:6px;font-size:12px;background:#0a1018;color:#e2e8f0;border:1px solid ';
+  return '<div style="display:grid;grid-template-columns:minmax(110px,1fr) 2fr 150px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #1e3050">' +
+    '<div><div style="font-size:12px;font-weight:700">' + calJobLinkHtml(j) + '</div><div style="font-size:11px;color:#4a6080">' + _orEsc(j.customer || '') + '</div><div style="font-size:10px;color:#4a6080">' + _orEsc(j.status) + '</div></div>' +
+    '<input type="text" id="nxt_' + j.id + '" value="' + _orEsc(j.followup_notes || '') + '" placeholder="Next step: what, who, by when" style="' + inputStyle + (empty ? '#f97316' : '#1e3050') + '" onchange="saveNextStep(\'' + j.id + '\', this)">' +
+    '<input type="date" value="' + _orEsc(j.next_step_due || '') + '" title="Due date" style="' + inputStyle + '#1e3050" onchange="saveNextStepDue(\'' + j.id + '\', this)">' +
+    '<button type="button" onclick="markNextStepDone(\'' + j.id + '\')" style="padding:7px 10px;border-radius:6px;border:1px solid #16a34a;background:#14532d;color:#dcfce7;font-size:12px;cursor:pointer;white-space:nowrap">Done</button>' +
+    '</div>';
+}
 function calChipHtml(it, isPast, wide) {
   var fs = wide ? '12px' : '10px';
   var wrap = wide ? 'white-space:normal;word-break:break-word' : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
@@ -3792,21 +3733,38 @@ function calChipHtml(it, isPast, wide) {
   return '<div onclick="openJobFromCal(\'' + j.id + '\')" title="' + _orEsc(j.followup_notes || '') + '" style="font-size:' + fs + ';line-height:1.3;background:#2a1f08;border:1px solid ' + col + '80;color:#fde68a;border-radius:4px;padding:3px 5px;margin-bottom:4px;cursor:pointer;' + wrap + '">' +
     _orEsc(xpsNum(j.job_number) + ' · ' + (j.followup_notes || '')) + ' <span style="color:#8aa8c0">(' + _orEsc(owner) + ')</span></div>';
 }
-function renderCalendar(jobRows, visitRows) {
+function renderCalendar(jobRows, partRows, visitRows) {
   var m = document.getElementById('calModal');
   var todayKey = calDayKey(new Date());
-  // Held jobs stay off the calendar, same as Today
+  // Held jobs stay off the calendar and the lists, same as before
   var live = jobRows.filter(function(j) { return !isOnHoldJob(j); });
-  var byDay = {}, undated = [];
+  var openIds = {};
+  live.forEach(function(j) { openIds[j.id] = true; });
+
+  // Parts still to order, grouped by job
+  var partsByJob = {};
+  partRows.forEach(function(p) { if (openIds[p.job_id]) (partsByJob[p.job_id] = partsByJob[p.job_id] || []).push(p); });
+  var withParts = live.filter(function(j) { return partsByJob[j.id]; });
+
+  // Calendar items: next steps with a due date, and site visits
+  var byDay = {};
   live.forEach(function(j) {
     if (j.next_step_due) (byDay[j.next_step_due] = byDay[j.next_step_due] || []).push({ kind: 'job', j: j });
-    else undated.push(j);
   });
   visitRows.forEach(function(v) {
     if (v.visit_date) (byDay[v.visit_date] = byDay[v.visit_date] || []).push({ kind: 'visit', v: v });
   });
   var overdue = live.filter(function(j) { return j.next_step_due && j.next_step_due < todayKey; })
     .sort(function(a, b) { return a.next_step_due < b.next_step_due ? -1 : 1; });
+
+  // Next steps list: blank ones first, then by due date (no date last), then job number
+  var nextList = live.slice().sort(function(a, b) {
+    var ea = a.followup_notes ? 1 : 0, eb = b.followup_notes ? 1 : 0;
+    if (ea !== eb) return ea - eb;
+    var dA = a.next_step_due || '9999-12-31', dB = b.next_step_due || '9999-12-31';
+    if (dA !== dB) return dA < dB ? -1 : 1;
+    return a.job_number - b.job_number;
+  });
 
   var btn = 'padding:6px 12px;border-radius:6px;border:1px solid #2a4060;background:#0f1923;color:#e2e8f0;font-size:13px;cursor:pointer';
   var onStyle = ';background:#1d4ed8;border-color:#1d4ed8;color:#fff';
@@ -3822,6 +3780,21 @@ function renderCalendar(jobRows, visitRows) {
       '<button class="modal-close" onclick="closeCalendar()">&times;</button></div>' +
     '</div>';
   h += '<div style="font-size:11px;color:#4a6080;margin-bottom:10px">Orange = next step due. Blue = site visit. Red = overdue. Owner in brackets.</div>';
+
+  // Parts to order (was the first part of Today)
+  h += '<div style="background:#0d1520;border:1px solid #1e3050;border-left:3px solid #f59e0b;border-radius:8px;padding:10px 12px;margin-bottom:14px">' +
+    '<div style="font-size:12px;font-weight:700;color:#e2e8f0;margin-bottom:4px">Parts to order (' + withParts.length + ' job' + (withParts.length === 1 ? '' : 's') + ')</div>';
+  if (!withParts.length) h += '<div style="font-size:12px;color:#4a6080;padding:4px 0">No parts waiting to be ordered.</div>';
+  withParts.forEach(function(j) {
+    h += '<div style="padding:6px 0;border-bottom:1px solid #1e3050"><div style="font-size:13px;font-weight:700;color:#e2e8f0">' + calJobLinkHtml(j) + ' &middot; ' + _orEsc(j.customer || 'No customer') +
+      ' <span style="font-size:11px;color:#4a6080;font-weight:400">' + _orEsc(j.status) + '</span></div>';
+    partsByJob[j.id].forEach(function(p) {
+      h += '<div style="font-size:12px;color:#c0d0e0;padding:2px 0">' + _orEsc(p.quantity) + ' x <b>' + _orEsc(p.part_key_no || '') + '</b> ' + _orEsc(p.part_description || '') +
+        (p.machine_name ? ' <span style="color:#4a6080">(' + _orEsc(p.machine_name) + ')</span>' : '') + '</div>';
+    });
+    h += '</div>';
+  });
+  h += '</div>';
 
   if (overdue.length) {
     h += '<div style="background:#1f0d0d;border:1px solid #7f1d1d;border-left:3px solid #ef4444;border-radius:8px;padding:10px 12px;margin-bottom:14px">' +
@@ -3845,7 +3818,7 @@ function renderCalendar(jobRows, visitRows) {
       var wKey = calDayKey(wd);
       var wItems = byDay[wKey] || [];
       var wToday = wKey === todayKey;
-      h += '<div style="min-height:260px;background:#0d1520;border:1px solid ' + (wToday ? '#60a5fa' : '#1e3050') + ';border-radius:6px;padding:6px;overflow:hidden">' +
+      h += '<div style="min-height:200px;background:#0d1520;border:1px solid ' + (wToday ? '#60a5fa' : '#1e3050') + ';border-radius:6px;padding:6px;overflow:hidden">' +
         '<div style="font-size:11px;font-weight:700;color:' + (wToday ? '#60a5fa' : '#8aa8c0') + ';margin-bottom:6px">' + _orEsc(wd.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric' })) + '</div>';
       wItems.forEach(function(it) { h += calChipHtml(it, wKey < todayKey, false); });
       h += '</div>';
@@ -3871,9 +3844,10 @@ function renderCalendar(jobRows, visitRows) {
     h += '</div>';
   }
 
-  h += '<div class="home-section-title" style="margin-top:18px">Next steps with no date (' + undated.length + ')</div>';
-  if (!undated.length) h += '<div style="font-size:12px;color:#4a6080;padding:6px 0">Every open next step has a date.</div>';
-  undated.forEach(function(j) { h += calJobLineHtml(j, todayKey); });
+  // Next steps for every open job, with date box and Done
+  h += '<div class="home-section-title" style="margin-top:18px">Next steps (' + nextList.length + ')</div>';
+  h += '<div style="font-size:11px;color:#4a6080;margin-bottom:4px">Orange box = no next step set yet. Type it and press Tab to save. Pick a date for the calendar. Done logs the step to the job and clears it.</div>';
+  nextList.forEach(function(j) { h += calNextRowHtml(j); });
   m.innerHTML = h;
 }
 
@@ -8269,8 +8243,7 @@ async function renderHome() {
   var tilesHtml =
     '<div class="home-section-title">Quick Access</div>' +
     '<div class="home-grid">' +
-      '<div class="home-tile" style="background:linear-gradient(135deg,#1f1a08,#2a2410);border:1px solid #f59e0b40" onclick="openToday()"><div class="home-tile-icon">&#128197;</div><div class="home-tile-label">Today</div><div class="home-tile-sub">Parts &amp; next steps</div></div>' +
-      '<div class="home-tile" style="background:linear-gradient(135deg,#0b1a2e,#0f2540);border:1px solid #60a5fa40" onclick="openCalendar()"><div class="home-tile-icon">&#128198;</div><div class="home-tile-label">Calendar</div><div class="home-tile-sub">Next steps &amp; visits</div></div>' +
+      '<div class="home-tile" style="background:linear-gradient(135deg,#0b1a2e,#0f2540);border:1px solid #60a5fa40" onclick="openCalendar()"><div class="home-tile-icon">&#128198;</div><div class="home-tile-label">Calendar</div><div class="home-tile-sub">Today, parts &amp; next steps</div></div>' +
       '<div class="home-tile jobs"    onclick="switchToJobs()"><div class="home-tile-icon">🔧</div><div class="home-tile-label">Jobs</div><div class="home-tile-sub">Service cases</div></div>' +
       '<div class="home-tile loans"   onclick="switchToLoans()"><div class="home-tile-icon">🔄</div><div class="home-tile-label">Loans</div><div class="home-tile-sub">Tool register</div></div>' +
       '<div class="home-tile" style="background:linear-gradient(135deg,#0a2a1a,#0d3322);border:1px solid #10b98140" onclick="switchToStock()"><div class="home-tile-icon">📦</div><div class="home-tile-label">Stock</div><div class="home-tile-sub">Serialised tools</div></div>' +
