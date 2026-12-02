@@ -3709,10 +3709,23 @@ async function saveNextStepDue(jobId, el) {
 }
 
 // ── CALENDAR: next steps by due date, and site visits by visit date ──
-var _calMonth = null;
+var _calAnchor = null, _calView = 'month';
 function closeCalendar() { var ov = document.getElementById('calOverlay'); if (ov) ov.classList.remove('show'); }
 function calDayKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function calShortDate(key) { return new Date(key + 'T00:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); }
+function calMonday(d) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+function calRange() {
+  var a = _calAnchor;
+  if (_calView === 'day') return { from: new Date(a.getFullYear(), a.getMonth(), a.getDate()), to: new Date(a.getFullYear(), a.getMonth(), a.getDate()) };
+  if (_calView === 'week') { var mon = calMonday(a); return { from: mon, to: new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6) }; }
+  return { from: new Date(a.getFullYear(), a.getMonth(), 1), to: new Date(a.getFullYear(), a.getMonth() + 1, 0) };
+}
+function calTitle() {
+  var r = calRange();
+  if (_calView === 'day') return r.from.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  if (_calView === 'week') return r.from.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) + ' to ' + r.to.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+  return _calAnchor.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' });
+}
 function openJobFromCal(jobId) { closeCalendar(); openEditJobModal(jobId); }
 function openVisitFromCal(visitId) { closeCalendar(); switchToSiteVisits(); setTimeout(function() { openEditSv(visitId); }, 300); }
 async function openCalendar() {
@@ -3726,20 +3739,27 @@ async function openCalendar() {
     document.body.appendChild(ov);
   }
   ov.classList.add('show');
-  if (!_calMonth) { var now = new Date(); _calMonth = new Date(now.getFullYear(), now.getMonth(), 1); }
+  if (!_calAnchor) { var now = new Date(); _calAnchor = new Date(now.getFullYear(), now.getMonth(), now.getDate()); }
   await loadCalendar();
 }
-function calShift(n) { _calMonth = new Date(_calMonth.getFullYear(), _calMonth.getMonth() + n, 1); loadCalendar(); }
-function calToday() { var now = new Date(); _calMonth = new Date(now.getFullYear(), now.getMonth(), 1); loadCalendar(); }
+function calSetView(v) { _calView = v; loadCalendar(); }
+function calShift(n) {
+  var a = _calAnchor;
+  if (_calView === 'day') _calAnchor = new Date(a.getFullYear(), a.getMonth(), a.getDate() + n);
+  else if (_calView === 'week') _calAnchor = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 7 * n);
+  else _calAnchor = new Date(a.getFullYear(), a.getMonth() + n, 1);
+  loadCalendar();
+}
+function calToday() { var now = new Date(); _calAnchor = new Date(now.getFullYear(), now.getMonth(), now.getDate()); loadCalendar(); }
 async function loadCalendar() {
   var m = document.getElementById('calModal');
   m.innerHTML = '<div style="color:#4a6080;padding:20px">Loading calendar...</div>';
-  var y = _calMonth.getFullYear(), mo = _calMonth.getMonth();
-  var first = calDayKey(new Date(y, mo, 1));
-  var last = calDayKey(new Date(y, mo + 1, 0));
+  var r = calRange();
+  var from = calDayKey(r.from), to = calDayKey(r.to);
   try {
+    // Open next steps (all dates, so overdue always shows) and site visits in the range shown
     var jRows = await db('GET', 'jobs?select=id,job_number,customer,status,followup_notes,customer_notes,next_step_due,next_step_owner&status=neq.COMPLETED&status=neq.INVOICED%20AND%20SENT&followup_notes=not.is.null&order=job_number.asc&limit=1000');
-    var vRows = await db('GET', 'site_visits?select=id,visit_number,customer,visit_date,status&visit_date=gte.' + first + '&visit_date=lte.' + last + '&order=visit_date.asc&limit=1000');
+    var vRows = await db('GET', 'site_visits?select=id,visit_number,customer,visit_date,status&visit_date=gte.' + from + '&visit_date=lte.' + to + '&order=visit_date.asc&limit=1000');
     renderCalendar(jRows, vRows);
   } catch (e) {
     m.innerHTML = '<div style="color:#ef4444;padding:20px">Could not load calendar: ' + _orEsc(e.message) + '</div>';
@@ -3758,21 +3778,22 @@ function calJobLineHtml(j, todayKey) {
     '<div style="color:' + (late ? '#fca5a5' : '#8aa8c0') + ';font-size:11px">' + _orEsc(when) + ' &middot; ' + _orEsc(owner) + '</div>' +
     '</div>';
 }
-function calChipHtml(it, isPast) {
+function calChipHtml(it, isPast, wide) {
+  var fs = wide ? '12px' : '10px';
+  var wrap = wide ? 'white-space:normal;word-break:break-word' : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
   if (it.kind === 'visit') {
     var v = it.v;
-    return '<div onclick="openVisitFromCal(\'' + v.id + '\')" title="Site visit" style="font-size:10px;line-height:1.3;background:#0c2a3f;border:1px solid #1d4d6e;color:#bfe3f7;border-radius:4px;padding:2px 4px;margin-bottom:3px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-      _orEsc((v.visit_number ? xsvNum(v.visit_number) : 'Visit') + ' · ' + (v.customer || '')) + '</div>';
+    return '<div onclick="openVisitFromCal(\'' + v.id + '\')" title="Site visit" style="font-size:' + fs + ';line-height:1.3;background:#0c2a3f;border:1px solid #1d4d6e;color:#bfe3f7;border-radius:4px;padding:3px 5px;margin-bottom:4px;cursor:pointer;' + wrap + '">' +
+      _orEsc((v.visit_number ? xsvNum(v.visit_number) : 'Site visit') + ' · ' + (v.customer || '')) + '</div>';
   }
   var j = it.j;
   var owner = (j.next_step_owner || 'Rob Firth').split(' ')[0];
   var col = isPast ? '#ef4444' : '#f59e0b';
-  return '<div onclick="openJobFromCal(\'' + j.id + '\')" title="' + _orEsc(j.followup_notes || '') + '" style="font-size:10px;line-height:1.3;background:#2a1f08;border:1px solid ' + col + '80;color:#fde68a;border-radius:4px;padding:2px 4px;margin-bottom:3px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+  return '<div onclick="openJobFromCal(\'' + j.id + '\')" title="' + _orEsc(j.followup_notes || '') + '" style="font-size:' + fs + ';line-height:1.3;background:#2a1f08;border:1px solid ' + col + '80;color:#fde68a;border-radius:4px;padding:3px 5px;margin-bottom:4px;cursor:pointer;' + wrap + '">' +
     _orEsc(xpsNum(j.job_number) + ' · ' + (j.followup_notes || '')) + ' <span style="color:#8aa8c0">(' + _orEsc(owner) + ')</span></div>';
 }
 function renderCalendar(jobRows, visitRows) {
   var m = document.getElementById('calModal');
-  var y = _calMonth.getFullYear(), mo = _calMonth.getMonth();
   var todayKey = calDayKey(new Date());
   // Held jobs stay off the calendar, same as Today
   var live = jobRows.filter(function(j) { return !isOnHoldJob(j); });
@@ -3787,14 +3808,19 @@ function renderCalendar(jobRows, visitRows) {
   var overdue = live.filter(function(j) { return j.next_step_due && j.next_step_due < todayKey; })
     .sort(function(a, b) { return a.next_step_due < b.next_step_due ? -1 : 1; });
 
-  var monthName = _calMonth.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' });
   var btn = 'padding:6px 12px;border-radius:6px;border:1px solid #2a4060;background:#0f1923;color:#e2e8f0;font-size:13px;cursor:pointer';
+  var onStyle = ';background:#1d4ed8;border-color:#1d4ed8;color:#fff';
+  var viewBtn = function(v, label) { return '<button type="button" style="' + btn + (_calView === v ? onStyle : '') + '" onclick="calSetView(\'' + v + '\')">' + label + '</button>'; };
   var h = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap">' +
-    '<div style="display:flex;align-items:center;gap:8px"><button type="button" style="' + btn + '" onclick="calShift(-1)">&lsaquo;</button>' +
-    '<div style="font-size:18px;font-weight:700;color:#e2e8f0;min-width:170px;text-align:center">' + _orEsc(monthName) + '</div>' +
-    '<button type="button" style="' + btn + '" onclick="calShift(1)">&rsaquo;</button>' +
-    '<button type="button" style="' + btn + ';margin-left:6px" onclick="calToday()">Today</button></div>' +
-    '<button class="modal-close" onclick="closeCalendar()">&times;</button></div>';
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+      '<button type="button" style="' + btn + '" onclick="calShift(-1)">&lsaquo;</button>' +
+      '<div style="font-size:17px;font-weight:700;color:#e2e8f0;min-width:150px;text-align:center">' + _orEsc(calTitle()) + '</div>' +
+      '<button type="button" style="' + btn + '" onclick="calShift(1)">&rsaquo;</button>' +
+      '<button type="button" style="' + btn + ';margin-left:4px" onclick="calToday()">Today</button>' +
+    '</div>' +
+    '<div style="display:flex;align-items:center;gap:6px">' + viewBtn('day', 'Day') + viewBtn('week', 'Week') + viewBtn('month', 'Month') +
+      '<button class="modal-close" onclick="closeCalendar()">&times;</button></div>' +
+    '</div>';
   h += '<div style="font-size:11px;color:#4a6080;margin-bottom:10px">Orange = next step due. Blue = site visit. Red = overdue. Owner in brackets.</div>';
 
   if (overdue.length) {
@@ -3804,22 +3830,46 @@ function renderCalendar(jobRows, visitRows) {
     h += '</div>';
   }
 
-  var days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  h += '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">';
-  days.forEach(function(d) { h += '<div style="font-size:11px;color:#4a6080;text-align:center;padding:4px 0">' + d + '</div>'; });
-  var lead = (new Date(y, mo, 1).getDay() + 6) % 7;
-  var count = new Date(y, mo + 1, 0).getDate();
-  for (var i = 0; i < lead; i++) h += '<div></div>';
-  for (var day = 1; day <= count; day++) {
-    var key = calDayKey(new Date(y, mo, day));
-    var items = byDay[key] || [];
-    var isToday = key === todayKey;
-    h += '<div style="min-height:96px;background:#0d1520;border:1px solid ' + (isToday ? '#60a5fa' : '#1e3050') + ';border-radius:6px;padding:4px;overflow:hidden">' +
-      '<div style="font-size:11px;font-weight:700;color:' + (isToday ? '#60a5fa' : '#8aa8c0') + ';margin-bottom:3px">' + day + '</div>';
-    items.forEach(function(it) { h += calChipHtml(it, key < todayKey); });
+  if (_calView === 'day') {
+    var dKey = calDayKey(_calAnchor);
+    var dItems = byDay[dKey] || [];
+    h += '<div>';
+    if (!dItems.length) h += '<div style="font-size:12px;color:#4a6080;padding:10px 0">Nothing scheduled for this day.</div>';
+    dItems.forEach(function(it) { h += calChipHtml(it, dKey < todayKey, true); });
+    h += '</div>';
+  } else if (_calView === 'week') {
+    var mon = calMonday(_calAnchor);
+    h += '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px">';
+    for (var w = 0; w < 7; w++) {
+      var wd = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + w);
+      var wKey = calDayKey(wd);
+      var wItems = byDay[wKey] || [];
+      var wToday = wKey === todayKey;
+      h += '<div style="min-height:260px;background:#0d1520;border:1px solid ' + (wToday ? '#60a5fa' : '#1e3050') + ';border-radius:6px;padding:6px;overflow:hidden">' +
+        '<div style="font-size:11px;font-weight:700;color:' + (wToday ? '#60a5fa' : '#8aa8c0') + ';margin-bottom:6px">' + _orEsc(wd.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric' })) + '</div>';
+      wItems.forEach(function(it) { h += calChipHtml(it, wKey < todayKey, false); });
+      h += '</div>';
+    }
+    h += '</div>';
+  } else {
+    var y = _calAnchor.getFullYear(), mo = _calAnchor.getMonth();
+    var days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    h += '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">';
+    days.forEach(function(d) { h += '<div style="font-size:11px;color:#4a6080;text-align:center;padding:4px 0">' + d + '</div>'; });
+    var lead = (new Date(y, mo, 1).getDay() + 6) % 7;
+    var count = new Date(y, mo + 1, 0).getDate();
+    for (var i = 0; i < lead; i++) h += '<div></div>';
+    for (var day = 1; day <= count; day++) {
+      var key = calDayKey(new Date(y, mo, day));
+      var items = byDay[key] || [];
+      var isToday = key === todayKey;
+      h += '<div style="min-height:96px;background:#0d1520;border:1px solid ' + (isToday ? '#60a5fa' : '#1e3050') + ';border-radius:6px;padding:4px;overflow:hidden">' +
+        '<div style="font-size:11px;font-weight:700;color:' + (isToday ? '#60a5fa' : '#8aa8c0') + ';margin-bottom:3px">' + day + '</div>';
+      items.forEach(function(it) { h += calChipHtml(it, key < todayKey, false); });
+      h += '</div>';
+    }
     h += '</div>';
   }
-  h += '</div>';
 
   h += '<div class="home-section-title" style="margin-top:18px">Next steps with no date (' + undated.length + ')</div>';
   if (!undated.length) h += '<div style="font-size:12px;color:#4a6080;padding:6px 0">Every open next step has a date.</div>';
