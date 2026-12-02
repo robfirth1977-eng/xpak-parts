@@ -2202,9 +2202,16 @@ function toolStatusFor(toolId){
 // Bin status card (89 x 28 mm, black text only): a big status word, and a black strip with the MainFlow reference.
 // On loan: "On Loan" + the XPL number and customer. Returned and not cleared: "In for Service" + the XPS number of the
 // open X-Pak internal job. Available: no card (returns null), because the Available sticker is already in the bin.
+// Long customer names are shortened on the label only (MainFlow keeps the full name): words over 5 letters are cut to 4,
+// e.g. "Peuker & Alexander - Campbellfield" -> "Peuk & Alex - Camp". Short names are left alone.
+function shortCustomerForLabel(name){
+  var n=String(name||'');
+  if(n.length<=26) return n;
+  return n.split(' ').map(function(w){ return w.length>5 ? w.slice(0,4) : w; }).join(' ');
+}
 function statusLabelHtml(t, xpsOverride){
   var s=toolStatusFor(t.id);
-  if(s.onLoan) return '<div class="sl"><div class="sl-big">On Loan</div><div class="sl-strip">'+s.xpl+' '+s.customer+'</div></div>';
+  if(s.onLoan) return '<div class="sl"><div class="sl-big">On Loan</div><div class="sl-strip">'+s.xpl+' '+shortCustomerForLabel(s.customer)+'</div></div>';
   if(t.is_available) return null;
   var jn=xpsOverride||inServiceJobNumber(t);
   return '<div class="sl"><div class="sl-big">In for Service</div><div class="sl-strip">'+(jn?xpsNum(jn):('S/N '+(t.serial_number||'-')))+'</div></div>';
@@ -2226,7 +2233,7 @@ function printStatusLabels(tools, xpsOverride){
     '.sl-page{width:89mm;height:28mm;page-break-after:always;overflow:hidden}.sl-page:last-child{page-break-after:auto}'+
     '.sl{width:89mm;height:28mm;padding:1.5mm 4mm;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}'+
     '.sl-big{font-size:20pt;font-weight:900;line-height:1;white-space:nowrap;text-align:center}'+
-    '.sl-strip{border:0.6mm solid #000;color:#000;font-size:14pt;font-weight:900;text-align:center;padding:0.6mm 2mm;line-height:1.1;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}'+
+    '.sl-strip{border:0.6mm solid #000;color:#000;font-size:18pt;font-weight:900;text-align:center;padding:0.6mm 2mm;line-height:1.1;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}'+
     '</style></head><body>'+body+'</body></html>');
   w.document.close(); setTimeout(function(){ w.print(); },300);
 }
