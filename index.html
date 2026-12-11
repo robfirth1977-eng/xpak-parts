@@ -806,6 +806,7 @@
     <div id="jobActionBar" class="job-action-bar" style="display:none">
       <span class="jab-label">Print</span>
       <button class="jab-btn print" data-act="label" onclick="jobAction('label')">&#127991; Bin Label</button>
+      <button class="jab-btn print" data-act="faulty" onclick="jobAction('faulty')" title="Small address label for a faulty or rejected part, to keep aside or send back with the tool">&#9888; Faulty Parts Label</button>
       <button class="jab-btn print" data-act="card" onclick="jobAction('card')">&#128203; Job Card</button>
       <button class="jab-btn print" data-act="aform" onclick="jobAction('aform')" title="A4 form to fill in by hand at the bench, then scan">&#128221; Assessment Form</button>
       <span class="jab-sep"></span><span class="jab-label">Reports</span>
@@ -4340,6 +4341,7 @@ async function jobAction(kind) {
     try { await loadJobs(); } catch(e) {}
   }
   if (kind === 'label') printCaseLabel(id);
+  else if (kind === 'faulty') printFaultyPartsLabel(id);
   else if (kind === 'card') printJobCard(id);
   else if (kind === 'aform') printAssessmentForm(id);
   else if (kind === 'report') generateAssessmentReport(id);
@@ -5747,6 +5749,39 @@ function repairLabelHtml(j, t) {
     '</div>' +
     '<div class="rright"><div>X-PAK<br>LOAN<br>FLEET</div><div class="rloan">' + (last ? xplNum(last.loan_number) : '') + '</div></div>' +
     '</div></div>';
+}
+
+// Small address-size label (89 x 28 mm) for faulty or rejected parts on a job. One label per job, stuck on the parts.
+function printFaultyPartsLabel(jobId) {
+  var j = jobs.find(function(x) { return x.id === jobId; }); if (!j) return;
+  db('GET', 'job_tools?job_id=eq.' + jobId + '&select=machine_id').catch(function() { return []; }).then(function(tools) {
+    var names = [];
+    (tools || []).forEach(function(t) {
+      var m = t.machine_id ? machines.find(function(x) { return x.id === t.machine_id; }) : null;
+      if (m && m.name && names.indexOf(m.name) === -1) names.push(m.name);
+    });
+    var today = new Date().toLocaleDateString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    var w = window.open('', '_blank');
+    if (!w) { showToast('Allow pop-ups to print labels', 'error'); return; }
+    w.document.write('<html><head><title>Faulty parts label ' + xpsNum(j.job_number) + '</title><style>');
+    w.document.write('@page { size: 89mm 28mm; margin: 1.5mm 4mm; }');
+    w.document.write('* { box-sizing: border-box; margin: 0; padding: 0; } body { font-family: Arial, sans-serif; color: #000; }');
+    w.document.write('.fl { width: 81mm; height: 25mm; border: 0.5mm solid #000; border-radius: 1mm; overflow: hidden; display: flex; flex-direction: column; }');
+    w.document.write('.fband { background: #000; color: #fff; font-weight: 900; font-size: 7.5pt; letter-spacing: 0.5px; padding: 0.8mm 2mm; display: flex; justify-content: space-between; }');
+    w.document.write('.fbody { flex: 1; padding: 1.5mm 2mm; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }');
+    w.document.write('.fcust { font-size: 9.5pt; font-weight: 900; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }');
+    w.document.write('.frow { font-size: 7pt; font-weight: 700; display: flex; justify-content: space-between; align-items: flex-end; }');
+    w.document.write('</style></head><body>');
+    w.document.write('<div class="fl">');
+    w.document.write('<div class="fband"><span>FAULTY / REJECTED PARTS</span><span>' + xpsNum(j.job_number) + '</span></div>');
+    w.document.write('<div class="fbody">');
+    w.document.write('<div class="fcust">' + _wcEsc(j.customer || '') + '</div>');
+    w.document.write('<div class="frow"><span>' + _wcEsc(names.join(', ')) + '</span><span>' + today + '</span></div>');
+    w.document.write('</div></div>');
+    w.document.write('</body></html>');
+    w.document.close();
+    setTimeout(function() { w.print(); }, 300);
+  });
 }
 
 function printCaseLabel(jobId) {
