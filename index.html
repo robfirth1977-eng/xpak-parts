@@ -7004,10 +7004,10 @@ function renderAssessmentReport(j, tools, jparts, opts) {
   w.document.write('.report-title{text-align:right}.report-title h1{font-size:18pt;font-weight:900;color:#1e3799;letter-spacing:1px}.report-title .case-num{font-size:13pt;font-weight:700;color:#f97316;margin-top:3px}.report-title .date{font-size:10pt;color:#666;margin-top:3px}');
   w.document.write('.customer-box{background:#f4f7ff;border:1px solid #c8d5f0;border-radius:6px;padding:10px 16px;margin-bottom:14px;display:grid;grid-template-columns:1fr 1fr;gap:6px 20px}');
   w.document.write('.cb-field{font-size:10pt}.cb-label{font-size:8.5pt;font-weight:700;color:#666;text-transform:uppercase;letter-spacing:0.3px}.cb-val{color:#1a1a2e;font-weight:600}');
-  w.document.write('.tool-section{border:1px solid #dde3f0;border-radius:8px;margin-bottom:14px;overflow:hidden;page-break-inside:avoid;break-inside:avoid}');
+  w.document.write('.tool-section{border:1px solid #dde3f0;border-radius:8px;margin-bottom:14px;overflow:hidden}');
   w.document.write('.tool-header{background:#1e3799;color:#fff;padding:7px 14px;display:flex;align-items:center;gap:14px}');
   w.document.write('.tool-num{font-size:10pt;font-weight:900;letter-spacing:1px}.tool-model{font-size:12pt;font-weight:700}.tool-sn{font-size:10pt;opacity:0.8;margin-left:auto}');
-  w.document.write('.field-block{padding:7px 14px;border-bottom:1px solid #eef0f8}');
+  w.document.write('.field-block{padding:7px 14px;border-bottom:1px solid #eef0f8;page-break-inside:avoid;break-inside:avoid}');
   w.document.write('.field-block:last-child{border-bottom:none}');
   w.document.write('.field-label{font-size:8.5pt;font-weight:700;color:#1e3799;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px}');
   w.document.write('.field-val{font-size:11pt;color:#2a2a3e;line-height:1.5}');
@@ -7015,6 +7015,7 @@ function renderAssessmentReport(j, tools, jparts, opts) {
   w.document.write('.parts-tbl th{background:#1a3550;padding:6px 10px;text-align:left;font-size:9pt;font-weight:700;color:#ffffff;border-bottom:2px solid #0d2035}');
   w.document.write('.parts-tbl td{padding:5px 10px;border-bottom:1px solid #eee;vertical-align:middle}');
   w.document.write('.parts-tbl tr:last-child td{border-bottom:none}');
+  w.document.write('.parts-tbl tr{page-break-inside:avoid;break-inside:avoid}.parts-tbl thead{display:table-header-group}');
   w.document.write('.totals-box{margin-bottom:14px;text-align:right}');
   w.document.write('.totals-box table{margin-left:auto;border-collapse:collapse}');
   w.document.write('.totals-box td{padding:4px 12px;font-size:11pt}.totals-box td:first-child{color:#666;text-align:right}.totals-box td:last-child{font-weight:700;text-align:right;min-width:80px}');
@@ -7109,7 +7110,7 @@ function renderAssessmentReport(j, tools, jparts, opts) {
   w.document.write('</div></div>');
 
   if (!partsOnly && opts && opts.photos && opts.photos.length) {
-    w.document.write('<div style="margin-top:16px;page-break-before:always"><div style="font-size:11pt;font-weight:700;color:#1e3a5f;border-bottom:2px solid #1e3a5f;padding-bottom:4px;margin-bottom:10px">PHOTOS</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+    w.document.write('<div style="margin-top:16px"><div style="page-break-after:avoid;break-after:avoid;font-size:11pt;font-weight:700;color:#1e3a5f;border-bottom:2px solid #1e3a5f;padding-bottom:4px;margin-bottom:10px">PHOTOS</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
       opts.photos.map(function(p) { return '<div style="break-inside:avoid"><img src="' + p.url + '" style="width:100%;max-height:95mm;object-fit:contain;border:1px solid #ccc">' + (p.caption ? '<div style="font-size:9pt;color:#444;margin-top:3px">' + _wcEsc(p.caption) + '</div>' : '') + '</div>'; }).join('') + '</div></div>');
   }
   w.document.write('<div class="footer">X-Pak Global &nbsp;|&nbsp; Service Department &nbsp;|&nbsp; This ' + (partsOnly ? 'quotation' : 'report') + ' is valid for 30 days from the date of issue</div>');
