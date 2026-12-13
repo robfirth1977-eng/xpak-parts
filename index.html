@@ -5826,20 +5826,25 @@ function printCaseLabel(jobId) {
     w.document.write('.rline { font-size: 5.8pt; color: #222; margin-top: 0.3mm; }');
     w.document.write('.rright { width: 17mm; border-left: 0.5mm solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-weight: 900; font-size: 6pt; }');
     w.document.write('.rloan { font-size: 6pt; margin-top: 0.8mm; font-family: "Courier New", monospace; }');
+    w.document.write('.jl { width: 81mm; height: 25mm; border: 0.5mm solid #000; border-radius: 1mm; overflow: hidden; display: flex; page-break-after: always; }');
+    w.document.write('.jl-left { flex: 1; padding: 0.8mm 2mm; display: flex; flex-direction: column; overflow: hidden; }');
+    w.document.write('.jl-big { font-size: 12pt; font-weight: 900; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }');
+    w.document.write('.jl-fault { font-size: 8pt; font-weight: 700; line-height: 1.15; margin-top: 0.5mm; overflow: hidden; }');
+    w.document.write('.jl-right { width: 22mm; border-left: 0.5mm solid #000; display: flex; flex-direction: column; justify-content: space-between; align-items: center; text-align: center; padding: 1.5mm 0; }');
+    w.document.write('.jl-xps { font-size: 13pt; font-weight: 900; font-family: Arial, sans-serif; }');
+    w.document.write('.jl-loan { font-size: 7pt; font-weight: 900; line-height: 1.2; }');
+    w.document.write('.jl-loan span { font-size: 9pt; font-family: "Courier New", monospace; }');
     w.document.write('</style></head><body>');
     tools.forEach(function(t, idx) {
       if (isInternalJob(j)) { w.document.write(repairLabelHtml(j, t)); return; }
       var mName = t.machine_id ? ((machines.find(function(x){return x.id===t.machine_id;})||{}).name||'') : '';
-      w.document.write('<div class="label">');
-      w.document.write('<div class="left">');
-      w.document.write('<div><div class="cust">' + (j.customer || '') + '</div></div>');
-      w.document.write('<div>');
-      w.document.write('<div class="xpsref">' + xpsNum(j.job_number) + ' &nbsp;&middot;&nbsp; Tool ' + t.tool_number + ' of ' + tools.length + '</div>');
-      w.document.write('<div class="tool-line">' + (mName || 'Unknown Model') + (t.serial_number ? ' &nbsp;|&nbsp; S/N: ' + t.serial_number : '') + '</div>');
-      if (t.fault_type) w.document.write('<div class="fault-line">' + t.fault_type + '</div>');
+      w.document.write('<div class="jl"><div class="jl-left">');
+      w.document.write('<div class="jl-big">' + _wcEsc(j.customer || '') + '</div>');
+      w.document.write('<div class="jl-big">' + _wcEsc(mName || 'Unknown Model') + '</div>');
+      if (t.serial_number) w.document.write('<div class="jl-big">S/N: ' + _wcEsc(t.serial_number) + '</div>');
+      if (t.fault_type) w.document.write('<div class="jl-fault">' + _wcEsc(t.fault_type) + '</div>');
       w.document.write('</div>');
-      w.document.write('</div>');
-      w.document.write('<div class="right">' + (loanRef ? '<div class="xpak">LOAN<br>S/N<br><span class="lsn">' + (loanRef.serial || loanRef.num) + '</span></div>' : '<div class="xpak na">LOAN TOOL<br>N/A</div>') + '</div>');
+      w.document.write('<div class="jl-right"><div class="jl-xps">' + xpsNum(j.job_number) + '</div>' + (loanRef ? '<div class="jl-loan">LOAN S/N<br><span>' + _wcEsc(loanRef.serial || loanRef.num) + '</span></div>' : '<div class="jl-loan">NO LOAN</div>') + '</div>');
       w.document.write('</div>');
     });
     w.document.write('</body></html>');
