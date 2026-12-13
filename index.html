@@ -5803,10 +5803,10 @@ function printCaseLabel(jobId) {
     if (!w) { showToast('Allow pop-ups to print labels', 'error'); return; }
     w.document.write('<html><head><title>Labels ' + xpsNum(j.job_number) + '</title>');
     w.document.write('<style>');
-    w.document.write(isInternalJob(j) ? '@page { size: 89mm 28mm; margin: 1.5mm 4mm; }' : '@page { size: 89mm 36mm; margin: 2.5mm 5mm 2.5mm 3.5mm; }');
+    w.document.write('@page { size: 89mm 28mm; margin: 1.5mm 4mm; }');
     w.document.write('* { box-sizing: border-box; margin: 0; padding: 0; }');
     w.document.write('body { font-family: Arial, sans-serif; }');
-    w.document.write('.label { display: flex; width: 82mm; height: 31mm; align-items: stretch; border: 0.4mm solid #000; border-radius: 1mm; overflow: hidden; page-break-after: always; }');
+    w.document.write('.label { display: flex; width: 81mm; height: 25mm; align-items: stretch; border: 0.4mm solid #000; border-radius: 1mm; overflow: hidden; page-break-after: always; }');
     w.document.write('.left { flex: 1; padding: 2mm 2.5mm; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; border-right: 0.4mm solid #ccc; }');
     w.document.write('.cust { font-size: 13pt; font-weight: 900; color: #000; line-height: 1.1; }');
     w.document.write('.xpsref { font-size: 7.5pt; font-weight: 700; font-family: "Courier New", monospace; color: #444; margin-top: 0.8mm; }');
