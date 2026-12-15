@@ -6608,7 +6608,7 @@ function rebuildReportEmail() {
     return;
   }
   if (reportEmailKind() === 'quote') {
-    var qe = buildQuoteRequestEmail(_rpJob, _rqCurrent ? _rqCurrent.parts : []);
+    var qe = buildQuoteRequestEmail(_rpJob, _rqCurrent ? _rqCurrent.parts : [], _rqCurrent ? _rqCurrent.supplier : null);
     document.getElementById('rpSubject').value = qe.subject;
     document.getElementById('rpText').value = qe.text;
     document.getElementById('rpStatus').value = '';
@@ -7220,13 +7220,16 @@ function buildInvoiceEmail(j) {
     '\n\nPlease raise the invoice in MYOB at your earliest convenience.\n\nAttached: ' + file + '';
   return { subject: 'Invoice Notice — ' + xpsNum(j.job_number) + ' — ' + (j.customer || ''), text: t };
 }
-function buildQuoteRequestEmail(j, parts) {
+function buildQuoteRequestEmail(j, parts, supplier) {
   var blocks = parts.map(function(p) {
     var head = (p.part_key_no || '') + ' - ' + (p.part_description || '') + (p.notes ? ' (' + p.notes + ')' : '');
     var line = '    Qty ' + (p.quantity || 1) + '  |  Price each (ex GST): ________  |  Availability: ________';
     return head + '\n' + line;
   });
-  var t = 'Hello,\n\nCould you please quote the following parts for ' + xpsNum(j.job_number) + '?\n\n' + blocks.join('\n\n') +
+  // greet the supplier contact by first name; a role such as "Service Manager" gets a plain "Hello,"
+  var first = ((supplier && supplier.contact_name) || '').trim().split(/\s+/)[0] || '';
+  if (/^(service|sales|accounts?|admin|purchasing|parts|orders?|support|team|office|enquiries|info|manager)$/i.test(first)) first = '';
+  var t = 'Hello' + (first ? ' ' + first : '') + ',\n\nCould you please quote the following parts for job number ' + xpsNum(j.job_number) + '?\n\n' + blocks.join('\n\n') +
     '\n\nPlease reply with the unit price (ex GST) and availability for each line.';
   return { subject: xpsNum(j.job_number) + ' - Quote request', text: t };
 }
