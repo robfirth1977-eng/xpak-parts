@@ -654,3 +654,11 @@ html.light .board-col[data-status="COMPLETED"]{--ch:#004603;--cb:#001003;--ce:#0
 .photo-lightbox img{max-width:94vw;max-height:84vh;border-radius:6px}
 .photo-lightbox div{color:#e2e8f0;font-size:13px}
 .photo-kind{font-weight:700;letter-spacing:.5px;color:#a78bfa}
+
+/* Light theme: keep label preview cards and printed labels true black-on-white (the page filter above would flip them to white-on-black) */
+html.light .label-preview-card{filter:invert(1) hue-rotate(180deg)}
+@media print{
+  html.light{filter:none !important;background:#fff !important}
+  html.light body{background:#fff !important}
+  html.light img,html.light video,html.light canvas,html.light iframe{filter:none !important}
+}
