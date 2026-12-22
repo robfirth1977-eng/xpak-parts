@@ -1454,6 +1454,22 @@ async function init() {
   }
 }
 
+// Shared stock: a part can hold its stock on another part (parts.stock_part_id), e.g. the same
+// micro switch listed under a Kronos and a Titan part number. Both rows then show and use ONE stock count.
+function stockHolderId(partId) {
+  var p = allParts.find(function(x) { return x.id === partId; });
+  return (p && p.stock_part_id) || partId;
+}
+function applySharedStock(list) {
+  (list || []).forEach(function(p) {
+    if (!p || !p.stock_part_id) return;
+    var m = allParts.find(function(x) { return x.id === p.stock_part_id; });
+    if (!m) return;
+    if (!m.stock) m.stock = [];
+    p.stock = m.stock; p._sharedStockKey = m.key_no;
+  });
+}
+
 async function loadAllParts() {
   try {
     var all = [], offset = 0, batch;
@@ -1487,6 +1503,7 @@ async function loadAllParts() {
       p.machineName = p.machineNames[0] || 'Unknown'; // singular fallback for any display code
       return p;
     });
+    applySharedStock(allParts);
   } catch(e) { allParts = []; }
 }
 
@@ -3311,6 +3328,7 @@ async function selectMachine(m) {
   try {
     var links = await db('GET', 'part_machines?machine_id=eq.' + m.id + '&parts.is_deleted=neq.true&select=parts!inner(*,stock(*))');
     parts = links.map(function(l) { return l.parts; }).sort(function(a, b) { return (a.key_no||'').localeCompare(b.key_no||''); });
+    applySharedStock(parts);
     selectedMachine = machines.find(function(x) { return x.id === m.id; }) || m; partsFilter = 'all'; renderParts();
   } catch(e) { showToast('Failed to load parts', 'error'); }
 }
@@ -4852,7 +4870,7 @@ async function saveJob() {
         // Deduct from stock if use_stock
         if (jp.status === 'use_stock' && jp.part_id) {
           try {
-            var stockRows = await db('GET', 'stock?part_id=eq.' + jp.part_id + '&select=*');
+            var stockRows = await db('GET', 'stock?part_id=eq.' + stockHolderId(jp.part_id) + '&select=*');
             if (stockRows && stockRows.length) {
               var newQty = Math.max(0, (stockRows[0].quantity || 0) - (jp.quantity || 1));
               await db('PATCH', 'stock?id=eq.' + stockRows[0].id, { quantity: newQty, updated_at: new Date().toISOString() });
@@ -5321,6 +5339,7 @@ function renderParts() {
           refs + '<span class="part-loc">@ ' + ((s && s.location) || 'No location set') + '</span>' +
           (p.notes ? '<span class="part-loc"><em>' + p.notes + '</em></span>' : '') +
           (p.is_stock_item ? '<span class="part-ref" style="background:#10b98120;color:#10b981;border:1px solid #10b98140">★ Stock Item</span>' : '') +
+          (p.stock_part_id && p._sharedStockKey ? '<span class="part-ref" style="background:#0a2a3a;color:#22d3ee;border:1px solid #22d3ee40">Stock shared with ' + p._sharedStockKey + '</span>' : '') +
           (p.sell_price ? '<span class="part-ref" style="background:#0a2a1a;color:#10b981">Sell $' + parseFloat(p.sell_price).toFixed(2) + '</span>' : '') +
           '<span class="part-ref" style="background:#1a1a2a;padding:0;border:1px solid #2a4060;overflow:visible">' +
             '<label style="font-size:9px;color:#6080c0;padding:0 4px;font-weight:700">COST</label>' +
@@ -5349,7 +5368,7 @@ async function updateQty(partId, delta) {
   var s = p.stock && p.stock[0], newQty = Math.max(0, ((s && s.quantity) || 0) + delta);
   try {
     if (s && s.id) { await db('PATCH', 'stock?id=eq.' + s.id, { quantity: newQty, updated_at: new Date().toISOString() }); s.quantity = newQty; }
-    else { var res = await db('POST', 'stock', { part_id: partId, quantity: newQty, location: '', reorder_threshold: 1 }); p.stock = [res[0]]; }
+    else { var res = await db('POST', 'stock', { part_id: stockHolderId(partId), quantity: newQty, location: '', reorder_threshold: 1 }); p.stock = [res[0]]; }
     renderParts();
   } catch(e) { showToast('Update failed', 'error'); }
 }
@@ -5430,7 +5449,7 @@ function openEditModal(partId) {
   // Fetch fresh from Supabase to avoid stale cache (stock counts, prices etc.)
   db('GET', 'parts?id=eq.' + partId + '&select=*,stock(*)&is_deleted=neq.true').then(function(fresh) {
     if (!fresh || !fresh.length) return;
-    var fp = fresh[0];
+    var fp = fresh[0]; applySharedStock([fp]);
     // Update local caches
     var ai = allParts.findIndex(function(x){ return x.id === partId; });
     if (ai !== -1) allParts[ai] = fp;
@@ -5585,7 +5604,7 @@ async function savePart() {
       await db('PATCH', 'parts?id=eq.' + editingPart.id, pd);
       var s = editingPart.stock && editingPart.stock[0];
       if (s && s.id) await db('PATCH', 'stock?id=eq.' + s.id, stock);
-      else await db('POST', 'stock', Object.assign({ part_id: editingPart.id }, stock));
+      else await db('POST', 'stock', Object.assign({ part_id: editingPart.stock_part_id || editingPart.id }, stock));
       showToast('Part updated');
     if (selectedMachine) { renderDocsBar(); renderParts(); }
     } else {
@@ -9489,11 +9508,12 @@ async function applyReceive() {
         done.push(n + ' x ' + (it.key_no || '') + ' for ' + (it.job_number || 'job'));
       } else if (it.part_id) {
         // stock: add what arrived to the count
-        var srows = await db('GET', 'stock?part_id=eq.' + it.part_id + '&select=*');
+        var holderId = stockHolderId(it.part_id);
+        var srows = await db('GET', 'stock?part_id=eq.' + holderId + '&select=*');
         if (srows && srows.length) await db('PATCH', 'stock?id=eq.' + srows[0].id, { quantity: (srows[0].quantity || 0) + n, updated_at: now });
-        else await db('POST', 'stock', { part_id: it.part_id, quantity: n, location: '', reorder_threshold: 1, updated_at: now });
-        var ap = allParts.find(function(x) { return x.id === it.part_id; });
-        if (ap) { if (ap.stock && ap.stock[0]) ap.stock[0].quantity = (ap.stock[0].quantity || 0) + n; else ap.stock = [{ part_id: it.part_id, quantity: n, location: '', reorder_threshold: 1 }]; }
+        else await db('POST', 'stock', { part_id: holderId, quantity: n, location: '', reorder_threshold: 1, updated_at: now });
+        var ap = allParts.find(function(x) { return x.id === holderId; });
+        if (ap) { if (ap.stock && ap.stock[0]) ap.stock[0].quantity = (ap.stock[0].quantity || 0) + n; else ap.stock = [{ part_id: holderId, quantity: n, location: '', reorder_threshold: 1 }]; }
         done.push(n + ' x ' + (it.key_no || '') + ' to stock');
       } else { problems.push((it.key_no || it.description || 'a line') + ' has no part on file - not added to stock'); }
     }
